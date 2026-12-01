@@ -581,6 +581,7 @@ const edit = (state = initialEditState, action) => {
         ...state,
         tabs: opened.tabs,
         activeBuffer: opened.activeBuffer,
+        activeNode: opened.activeBuffer,
       };
     }
 
