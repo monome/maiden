@@ -8,11 +8,18 @@ import './tool-tip.css';
 
 import ModalContent from './modal-content';
 import ModalGetName from './modal-get-name';
+import ModalProgress from './modal-progress';
 import IconButton from './icon-button';
 import Icon from './icon';
 import { ICONS } from './svg-icons';
 import api, { isProtectedResource } from './api';
 import { USER_DATA_PATH } from './constants';
+import {
+  classifyUploadItems,
+  collectUploadItemsFromDataTransfer,
+  destinationForDropTarget,
+  hasFileDrag,
+} from './model/explorer-drop';
 import { moveSectionInOrder, orderSections } from './model/section-order';
 import { MIN_SECTION_HEIGHT } from './model/ui-actions';
 import { isTopLevelCodeDirectory, projectForResource } from './model/buffer-project';
@@ -262,6 +269,7 @@ class Section extends Component {
       showTools: false,
       dragging: false,
       dragOver: false,
+      fileDropHighlightUrl: undefined,
       resizing: false,
     };
     this.explorerDecorators = createExplorerDecorators(() => this.onToggleDesignated);
@@ -484,6 +492,10 @@ class Section extends Component {
 
   onDragOver = (event) => {
     const types = [...event.dataTransfer.types];
+    if (hasFileDrag(event.dataTransfer)) {
+      this.onFileDragOver(event, null, null);
+      return;
+    }
     if (types.includes(DUST_DRAG_TYPE)) {
       const destination = this.props.sectionNode && this.props.sectionNode.url;
       if (!isValidDustMove(dustDragSources || [], destination)) {
@@ -511,8 +523,8 @@ class Section extends Component {
     if (event.currentTarget.contains(event.relatedTarget)) {
       return;
     }
-    if (this.state.dragOver) {
-      this.setState({ dragOver: false });
+    if (this.state.dragOver || this.state.fileDropHighlightUrl) {
+      this.setState({ dragOver: false, fileDropHighlightUrl: undefined });
     }
     if (this.props.onDustDragLeave) {
       this.props.onDustDragLeave();
@@ -520,10 +532,14 @@ class Section extends Component {
   };
 
   onDrop = (event) => {
+    if (hasFileDrag(event.dataTransfer)) {
+      this.onFileDrop(event, null, null);
+      return;
+    }
     event.preventDefault();
     const types = [...event.dataTransfer.types];
     // Drop targets never receive dragend; clear drag UI state here.
-    this.setState({ dragOver: false, dragging: false });
+    this.setState({ dragOver: false, dragging: false, fileDropHighlightUrl: undefined });
 
     if (types.includes(DUST_DRAG_TYPE) || event.dataTransfer.getData(DUST_DRAG_TYPE)) {
       let sources = [];
@@ -560,19 +576,31 @@ class Section extends Component {
     }
   };
 
-  onNodeDragOver = (event, node) => {
+  onNodeDragOver = (event, node, parentNode) => {
+    if (hasFileDrag(event.dataTransfer)) {
+      this.onFileDragOver(event, node, parentNode);
+      return;
+    }
     if (this.props.onDustNodeDragOver) {
       this.props.onDustNodeDragOver(event, node);
     }
   };
 
-  onNodeDragLeave = (event, node) => {
+  onNodeDragLeave = (event, node, parentNode) => {
+    if (hasFileDrag(event.dataTransfer)) {
+      this.onFileDragLeave(event, node, parentNode);
+      return;
+    }
     if (this.props.onDustNodeDragLeave) {
       this.props.onDustNodeDragLeave(event, node);
     }
   };
 
-  onNodeDrop = (event, node) => {
+  onNodeDrop = (event, node, parentNode) => {
+    if (hasFileDrag(event.dataTransfer)) {
+      this.onFileDrop(event, node, parentNode);
+      return;
+    }
     if (this.props.onDustNodeDrop) {
       this.props.onDustNodeDrop(event, node);
     }
@@ -585,6 +613,13 @@ class Section extends Component {
   };
 
   onTreePadDragOver = (event) => {
+    if (hasFileDrag(event.dataTransfer)) {
+      if (this.isDustEventOverTreeRow(event)) {
+        return;
+      }
+      this.onFileDragOver(event, null, null);
+      return;
+    }
     if (![...event.dataTransfer.types].includes(DUST_DRAG_TYPE)) {
       return;
     }
@@ -607,6 +642,9 @@ class Section extends Component {
     if (event.currentTarget.contains(event.relatedTarget)) {
       return;
     }
+    if (this.state.fileDropHighlightUrl || this.state.dragOver) {
+      this.setState({ fileDropHighlightUrl: undefined, dragOver: false });
+    }
     if (this.props.onDustDragLeave) {
       this.props.onDustDragLeave();
     }
@@ -614,6 +652,10 @@ class Section extends Component {
 
   onTreePadDrop = (event) => {
     if (this.isDustEventOverTreeRow(event)) {
+      return;
+    }
+    if (hasFileDrag(event.dataTransfer)) {
+      this.onFileDrop(event, null, null);
       return;
     }
     if (
@@ -632,6 +674,69 @@ class Section extends Component {
     const destination = this.props.sectionNode && this.props.sectionNode.url;
     if (this.props.onDustDrop) {
       this.props.onDustDrop(sources, destination);
+    }
+  };
+
+  resolveFileDropDestination = (node, parentNode) => {
+    if (!node) {
+      return {
+        url: this.props.sectionNode.url,
+        name: this.props.sectionNode.name,
+      };
+    }
+    return destinationForDropTarget({
+      ...node,
+      parentUrl: parentNode ? parentNode.url : this.props.sectionNode.url,
+      parentName: parentNode ? parentNode.name : this.props.sectionNode.name,
+    });
+  };
+
+  onFileDragOver = (event, node, parentNode) => {
+    if (!hasFileDrag(event.dataTransfer)) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    event.dataTransfer.dropEffect = 'copy';
+    const dest = this.resolveFileDropDestination(node, parentNode);
+    if (!dest) {
+      return;
+    }
+    const highlightSection = dest.url === this.props.sectionNode.url;
+    if (
+      this.state.fileDropHighlightUrl !== dest.url ||
+      this.state.dragOver !== highlightSection
+    ) {
+      this.setState({
+        fileDropHighlightUrl: dest.url,
+        dragOver: highlightSection,
+      });
+    }
+  };
+
+  onFileDragLeave = (event) => {
+    if (event.currentTarget.contains(event.relatedTarget)) {
+      return;
+    }
+    if (this.state.fileDropHighlightUrl || this.state.dragOver) {
+      this.setState({ fileDropHighlightUrl: undefined, dragOver: false });
+    }
+  };
+
+  onFileDrop = (event, node, parentNode) => {
+    if (!hasFileDrag(event.dataTransfer)) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    const dest = this.resolveFileDropDestination(node, parentNode);
+    this.setState({
+      fileDropHighlightUrl: undefined,
+      dragOver: false,
+      dragging: false,
+    });
+    if (dest && this.props.onFilesDropped) {
+      this.props.onFilesDropped(dest, event.dataTransfer, this.props.sectionNode.url);
     }
   };
 
@@ -838,6 +943,7 @@ class Section extends Component {
         onNodeDrop={this.onNodeDrop}
         onNodeContextMenu={this.onNodeContextMenu}
         dragOverUrl={this.props.dustDragOverUrl}
+        dropHighlightUrl={this.state.fileDropHighlightUrl}
         contextMenuUrl={this.props.contextMenuUrl}
       />
     ) : null;
@@ -975,6 +1081,7 @@ const sectionSharedProps = (props, sectionUrls, lockHeights, dustHandlers) => ({
   onDustDrop: dustHandlers.onDustDrop,
   onNodeContextMenu: dustHandlers.onNodeContextMenu,
   contextMenuUrl: dustHandlers.contextMenuUrl,
+  onFilesDropped: dustHandlers.onFilesDropped,
 });
 
 class Explorer extends Component {
@@ -987,6 +1094,7 @@ class Explorer extends Component {
     this.state = {
       dustDragOverUrl: null,
       contextMenu: null,
+      looseFileDropHighlightUrl: undefined,
     };
   }
 
@@ -1607,6 +1715,280 @@ class Explorer extends Component {
     }
   };
 
+  getDustNode = () => (this.props.data || []).find((n) => n.name === USER_DATA_PATH);
+
+  ensureSectionExpanded = (sectionUrl) => {
+    if (
+      sectionUrl &&
+      this.props.collapsedCategories &&
+      this.props.collapsedCategories.has(sectionUrl) &&
+      this.props.explorerToggleCategory
+    ) {
+      this.props.explorerToggleCategory(sectionUrl);
+    }
+  };
+
+  showUploadProgress = ({ index, total, name, bytesLoaded, bytesTotal }) => {
+    this.pendingUploadProgress = { index, total, name, bytesLoaded, bytesTotal };
+    if (this.uploadProgressFrame != null) {
+      return;
+    }
+    this.uploadProgressFrame = window.requestAnimationFrame(() => {
+      this.uploadProgressFrame = null;
+      const progress = this.pendingUploadProgress;
+      if (!progress) {
+        return;
+      }
+      const supporting =
+        progress.total > 1
+          ? `${progress.index + 1} of ${progress.total}: ${progress.name}`
+          : progress.name;
+      this.props.showModal(
+        <ModalProgress
+          message="Uploading..."
+          supporting={supporting}
+          bytesLoaded={progress.bytesLoaded}
+          bytesTotal={progress.bytesTotal}
+          buttonAction={() => {
+            if (this.uploadAbortController) {
+              this.uploadAbortController.abort();
+            }
+          }}
+        />,
+      );
+    });
+  };
+
+  uploadFiles = async (destinationUrl, files, directories = []) => {
+    if (!this.props.filesUpload || ((!files || files.length === 0) && directories.length === 0)) {
+      return;
+    }
+
+    this.uploadAbortController = new AbortController();
+    const { signal } = this.uploadAbortController;
+    const list = files || [];
+    const bytesTotal = list.reduce((sum, item) => sum + ((item.file || item).size || 0), 0);
+    const firstName =
+      (list[0] && (list[0].relativePath || list[0].name)) ||
+      (directories[0] ? `folder ${directories[0]}` : 'files');
+
+    this.showUploadProgress({
+      index: 0,
+      total: Math.max(list.length, 1),
+      name: firstName,
+      bytesLoaded: 0,
+      bytesTotal,
+    });
+
+    let result;
+    try {
+      result = await this.props.filesUpload(destinationUrl, list, {
+        signal,
+        directories,
+        onProgress: (progress) => {
+          this.showUploadProgress(progress);
+        },
+      });
+    } finally {
+      if (this.uploadProgressFrame != null) {
+        window.cancelAnimationFrame(this.uploadProgressFrame);
+        this.uploadProgressFrame = null;
+      }
+      this.pendingUploadProgress = null;
+      this.uploadAbortController = null;
+    }
+
+    if (result && result.failed && result.failed.length > 0) {
+      const detail = result.failed.map((f) => `${f.name}: ${f.error}`).join(', ');
+      this.props.showModal(
+        <ModalContent
+          message="Upload failed"
+          supporting={detail}
+          confirmOnly
+          buttonAction={() => this.props.hideModal()}
+        />,
+      );
+      return;
+    }
+
+    this.props.hideModal();
+  };
+
+  onFilesDropped = async (destination, dataTransfer, sectionUrl) => {
+    if (!destination || !destination.url) {
+      return;
+    }
+
+    this.ensureSectionExpanded(sectionUrl);
+
+    this.props.showModal(
+      <ModalProgress
+        message="Reading dropped files..."
+        supporting="Preparing upload"
+        buttonAction={() => this.props.hideModal()}
+      />,
+    );
+
+    let collected;
+    try {
+      collected = await collectUploadItemsFromDataTransfer(dataTransfer);
+    } catch (e) {
+      this.props.showModal(
+        <ModalContent
+          message="Upload failed"
+          supporting="Could not read the dropped files or folders."
+          confirmOnly
+          buttonAction={() => this.props.hideModal()}
+        />,
+      );
+      return;
+    }
+
+    const { files, directories } = collected;
+    if (files.length === 0 && directories.length === 0) {
+      this.props.hideModal();
+      return;
+    }
+
+    const virtualPaths = this.props.virtualNamesForDirectory
+      ? this.props.virtualNamesForDirectory(destination.url)
+      : [];
+
+    let classified;
+    try {
+      classified = await classifyUploadItems(destination.url, files, virtualPaths);
+    } catch (e) {
+      this.props.showModal(
+        <ModalContent
+          message="Upload failed"
+          supporting="Could not check for existing files."
+          confirmOnly
+          buttonAction={() => this.props.hideModal()}
+        />,
+      );
+      return;
+    }
+
+    const { newFiles, overwriteFiles, blockedByDirectory } = classified;
+
+    if (overwriteFiles.length === 0) {
+      if (blockedByDirectory.length > 0 && newFiles.length === 0 && directories.length === 0) {
+        this.props.showModal(
+          <ModalContent
+            message="Nothing to upload"
+            supporting={`Skipped (folder/file conflict): ${blockedByDirectory.join(', ')}`}
+            confirmOnly
+            buttonAction={() => this.props.hideModal()}
+          />,
+        );
+        return;
+      }
+      await this.uploadFiles(destination.url, newFiles, directories);
+      return;
+    }
+
+    const parts = [
+      `Replace: ${overwriteFiles.map((f) => f.relativePath || f.name).join(', ')}`,
+    ];
+    if (newFiles.length > 0) {
+      parts.push(
+        `Also uploading: ${newFiles.map((f) => f.relativePath || f.name).join(', ')}`,
+      );
+    }
+    if (blockedByDirectory.length > 0) {
+      parts.push(`Skipped (folder/file conflict): ${blockedByDirectory.join(', ')}`);
+    }
+
+    this.props.showModal(
+      <ModalContent
+        message="Replace existing files?"
+        supporting={parts.join(' ')}
+        buttonAction={(choice) => {
+          this.props.hideModal();
+          if (choice === 'ok') {
+            this.uploadFiles(destination.url, [...newFiles, ...overwriteFiles], directories);
+          } else {
+            this.uploadFiles(destination.url, newFiles, directories);
+          }
+        }}
+      />,
+    );
+  };
+
+  resolveLooseDropDestination = (node, parentNode) => {
+    const dustNode = this.getDustNode();
+    if (!node) {
+      if (!dustNode) {
+        return undefined;
+      }
+      return { url: dustNode.url, name: dustNode.name };
+    }
+    return destinationForDropTarget({
+      ...node,
+      parentUrl: parentNode ? parentNode.url : dustNode && dustNode.url,
+      parentName: parentNode ? parentNode.name : dustNode && dustNode.name,
+    });
+  };
+
+  onLooseNodeDragOver = (event, node, parentNode) => {
+    if (hasFileDrag(event.dataTransfer)) {
+      this.onLooseFileDragOver(event, node, parentNode);
+      return;
+    }
+    this.onDustNodeDragOver(event, node);
+  };
+
+  onLooseNodeDragLeave = (event, node) => {
+    if (hasFileDrag(event.dataTransfer)) {
+      this.onLooseFileDragLeave(event);
+      return;
+    }
+    this.onDustNodeDragLeave(event, node);
+  };
+
+  onLooseNodeDrop = (event, node, parentNode) => {
+    if (hasFileDrag(event.dataTransfer)) {
+      this.onLooseFileDrop(event, node, parentNode);
+      return;
+    }
+    this.onDustNodeDrop(event, node);
+  };
+
+  onLooseFileDragOver = (event, node, parentNode) => {
+    if (!hasFileDrag(event.dataTransfer)) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    event.dataTransfer.dropEffect = 'copy';
+    const dest = this.resolveLooseDropDestination(node, parentNode);
+    if (dest && this.state.looseFileDropHighlightUrl !== dest.url) {
+      this.setState({ looseFileDropHighlightUrl: dest.url });
+    }
+  };
+
+  onLooseFileDragLeave = (event) => {
+    if (event.currentTarget.contains(event.relatedTarget)) {
+      return;
+    }
+    if (this.state.looseFileDropHighlightUrl) {
+      this.setState({ looseFileDropHighlightUrl: undefined });
+    }
+  };
+
+  onLooseFileDrop = (event, node, parentNode) => {
+    if (!hasFileDrag(event.dataTransfer)) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    const dest = this.resolveLooseDropDestination(node, parentNode);
+    this.setState({ looseFileDropHighlightUrl: undefined });
+    if (dest) {
+      this.onFilesDropped(dest, event.dataTransfer, undefined);
+    }
+  };
+
   // Snapshot current expanded section heights before a resize drag so siblings keep size.
   onSectionResizeStart = () => {
     const dustNode = (this.props.data || []).find((n) => n.name === USER_DATA_PATH);
@@ -1660,6 +2042,7 @@ class Explorer extends Component {
       onDustDrop: this.onDustDrop,
       onNodeContextMenu: this.openContextMenu,
       contextMenuUrl,
+      onFilesDropped: this.onFilesDropped,
     };
     const shared = sectionSharedProps(this.props, sectionUrls, lockHeights, dustHandlers);
 
@@ -1696,12 +2079,16 @@ class Explorer extends Component {
               canDragNode={this.canDragNode}
               onNodeDragStart={this.onDustDragStart}
               onNodeDragEnd={this.onDustDragEnd}
-              onNodeDragOver={this.onDustNodeDragOver}
-              onNodeDragLeave={this.onDustNodeDragLeave}
-              onNodeDrop={this.onDustNodeDrop}
+              onNodeDragOver={this.onLooseNodeDragOver}
+              onNodeDragLeave={this.onLooseNodeDragLeave}
+              onNodeDrop={this.onLooseNodeDrop}
               onNodeContextMenu={this.openContextMenu}
               dragOverUrl={this.state.dustDragOverUrl}
+              dropHighlightUrl={this.state.looseFileDropHighlightUrl}
               contextMenuUrl={contextMenuUrl}
+              onTreeDragOver={(event) => this.onLooseFileDragOver(event, null, null)}
+              onTreeDragLeave={this.onLooseFileDragLeave}
+              onTreeDrop={(event) => this.onLooseFileDrop(event, null, null)}
             />
           </ScrollArea>
         ) : null}

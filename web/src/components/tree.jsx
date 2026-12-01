@@ -74,6 +74,7 @@ class Container extends Component {
       onDrop,
       onContextMenu,
       dragOver,
+      dropHighlight,
       contextMenuTarget,
     } = this.props;
     const ToggleDecorator = decorators.Toggle;
@@ -88,6 +89,7 @@ class Container extends Component {
       <div
         className={cx('explorer-tree-row', {
           'dust-drag-over': dragOver,
+          'drag-over': dropHighlight,
           'context-menu-target': contextMenuTarget,
         })}
         onClick={onClick}
@@ -165,26 +167,26 @@ class TreeNode extends Component {
   };
 
   onDragOver = (event) => {
-    const { node, onNodeDragOver } = this.props;
+    const { node, parentNode, onNodeDragOver } = this.props;
     if (onNodeDragOver) {
-      onNodeDragOver(event, node);
+      onNodeDragOver(event, node, parentNode);
       // Keep the section empty-pad handler from also claiming this drop.
       event.stopPropagation();
     }
   };
 
   onDragLeave = (event) => {
-    const { node, onNodeDragLeave } = this.props;
+    const { node, parentNode, onNodeDragLeave } = this.props;
     if (onNodeDragLeave) {
-      onNodeDragLeave(event, node);
+      onNodeDragLeave(event, node, parentNode);
       event.stopPropagation();
     }
   };
 
   onDrop = (event) => {
-    const { node, onNodeDrop } = this.props;
+    const { node, parentNode, onNodeDrop } = this.props;
     if (onNodeDrop) {
-      onNodeDrop(event, node);
+      onNodeDrop(event, node, parentNode);
       event.stopPropagation();
     }
   };
@@ -205,6 +207,7 @@ class TreeNode extends Component {
       onDoubleClick,
       canDragNode,
       dragOverUrl,
+      dropHighlightUrl,
       contextMenuUrl,
     } = this.props;
     const nodeDecorators = { ...propsDecorators, ...(node.decorators || {}) };
@@ -212,6 +215,9 @@ class TreeNode extends Component {
     const headerStyle = { ...style, container: style.container };
     const NodeContainer = nodeDecorators.Container;
     const draggable = !canDragNode || canDragNode(node);
+    const dropHighlight = Boolean(
+      dropHighlightUrl && node.children && node.url === dropHighlightUrl,
+    );
 
     return (
       <li style={style.base}>
@@ -230,6 +236,7 @@ class TreeNode extends Component {
           onDragLeave={this.onDragLeave}
           onDrop={this.onDrop}
           dragOver={Boolean(dragOverUrl && dragOverUrl === node.url)}
+          dropHighlight={dropHighlight}
           contextMenuTarget={Boolean(contextMenuUrl && contextMenuUrl === node.url)}
         />
         {node.toggled ? this.renderChildren(nodeDecorators, onToggle, onDoubleClick) : null}
@@ -250,6 +257,7 @@ class TreeNode extends Component {
       onNodeContextMenu,
       canDragNode,
       dragOverUrl,
+      dropHighlightUrl,
       contextMenuUrl,
     } = this.props;
     const LoadingDecorator = nodeDecorators.Loading;
@@ -276,6 +284,7 @@ class TreeNode extends Component {
             key={child.url || child.id || index}
             decorators={propsDecorators}
             node={child}
+            parentNode={node}
             onToggle={onToggle}
             onDoubleClick={onDoubleClick}
             onNodeDragStart={onNodeDragStart}
@@ -286,6 +295,7 @@ class TreeNode extends Component {
             onNodeContextMenu={onNodeContextMenu}
             canDragNode={canDragNode}
             dragOverUrl={dragOverUrl}
+            dropHighlightUrl={dropHighlightUrl}
             contextMenuUrl={contextMenuUrl}
             style={style}
           />
@@ -311,18 +321,30 @@ class Tree extends Component {
       onNodeContextMenu,
       canDragNode,
       dragOverUrl,
+      dropHighlightUrl,
       contextMenuUrl,
+      onTreeDragOver,
+      onTreeDragLeave,
+      onTreeDrop,
+      className,
     } = this.props;
     const data = Array.isArray(propsData) ? propsData : [propsData];
     const treeDecorators = propsDecorators || decorators;
 
     return (
-      <ul className="explorer-tree" style={style.tree.base}>
+      <ul
+        className={cx('explorer-tree', className)}
+        style={style.tree.base}
+        onDragOver={onTreeDragOver}
+        onDragLeave={onTreeDragLeave}
+        onDrop={onTreeDrop}
+      >
         {data.map((node, index) => (
           <TreeNode
             key={node.url || node.id || index}
             decorators={treeDecorators}
             node={node}
+            parentNode={null}
             onToggle={onToggle}
             onDoubleClick={onDoubleClick}
             onNodeDragStart={onNodeDragStart}
@@ -333,6 +355,7 @@ class Tree extends Component {
             onNodeContextMenu={onNodeContextMenu}
             canDragNode={canDragNode}
             dragOverUrl={dragOverUrl}
+            dropHighlightUrl={dropHighlightUrl}
             contextMenuUrl={contextMenuUrl}
             style={style.tree.node}
           />

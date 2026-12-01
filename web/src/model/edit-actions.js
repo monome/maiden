@@ -1,6 +1,10 @@
 import api, { DUST_CODE_RESOURCE, readLastModified } from '../api';
 import { buffersForProject, sortBuffersByHierarchyDepth, resourceBasename } from './buffer-project';
-import { listModifiedBuffers } from './buffer-storage';
+import { clearModifiedBuffer, listModifiedBuffers } from './buffer-storage';
+import {
+  directoryPathsForUpload,
+  resourceForRelativePath,
+} from './explorer-drop';
 import { nodeForResource, nodeIsDir } from './listing';
 
 export const ROOT_LIST_REQUEST = 'ROOT_LIST_REQUEST';
@@ -747,3 +751,178 @@ export const directoryCreate = (resource, name, category) => (dispatch) => {
     }
   });
 };
+
+const fileBytesLoaded = (file, event) => {
+  const size = file && typeof file.size === 'number' ? file.size : 0;
+  if (!event) {
+    return 0;
+  }
+  if (event.lengthComputable && event.total > 0) {
+    return Math.min(size, Math.round((event.loaded / event.total) * size));
+  }
+  return Math.min(size, event.loaded || 0);
+};
+
+const normalizeUploadItem = (item) => {
+  if (!item) {
+    return null;
+  }
+  if (item.file) {
+    const relativePath = item.relativePath || item.name || item.file.name;
+    return {
+      file: item.file,
+      relativePath,
+      name: relativePath,
+    };
+  }
+  // Bare File / File-like object
+  if (typeof item.name === 'string') {
+    const relativePath = item.relativePath || item.name;
+    return {
+      file: item,
+      relativePath,
+      name: relativePath,
+    };
+  }
+  return null;
+};
+
+// Upload files (optionally with relativePath) into destinationUrl.
+// Creates needed directories first, then refreshes affected listings/buffers.
+// options.onProgress({ index, total, name, bytesLoaded, bytesTotal }); options.signal aborts.
+export const filesUpload =
+  (destinationUrl, files, options = {}) =>
+  async (dispatch, getState) => {
+    const list = (Array.isArray(files) ? files : [])
+      .map(normalizeUploadItem)
+      .filter(Boolean);
+    const { onProgress, signal, directories = [] } = options;
+    if (!destinationUrl || (list.length === 0 && directories.length === 0)) {
+      return { uploaded: [], failed: [], cancelled: false };
+    }
+
+    const uploaded = [];
+    const failed = [];
+    let cancelled = false;
+    const bytesTotal = list.reduce((sum, item) => sum + (item.file.size || 0), 0);
+    let bytesBefore = 0;
+
+    const reportProgress = (index, name, currentLoaded) => {
+      if (!onProgress) {
+        return;
+      }
+      onProgress({
+        index,
+        total: list.length,
+        name,
+        bytesLoaded: bytesBefore + currentLoaded,
+        bytesTotal,
+      });
+    };
+
+    // Create folder tree first (parents included). Existing dirs are fine.
+    const dirs = directoryPathsForUpload(list, directories);
+    for (const relativePath of dirs) {
+      if (signal && signal.aborted) {
+        cancelled = true;
+        break;
+      }
+      const resource = resourceForRelativePath(destinationUrl, relativePath);
+      try {
+        // eslint-disable-next-line no-await-in-loop
+        await api.createFolder(resource);
+      } catch (e) {
+        if (e && e.name === 'AbortError') {
+          cancelled = true;
+          break;
+        }
+      }
+    }
+
+    if (cancelled) {
+      await dispatch(directoryRead(destinationUrl));
+      dispatch(explorerExpandUrls([destinationUrl]));
+      return { uploaded, failed, cancelled };
+    }
+
+    for (let index = 0; index < list.length; index += 1) {
+      if (signal && signal.aborted) {
+        cancelled = true;
+        break;
+      }
+
+      const item = list[index];
+      reportProgress(index, item.relativePath, 0);
+
+      const resource = resourceForRelativePath(destinationUrl, item.relativePath);
+      try {
+        // Sequential so partial failures stay easy to report.
+        // eslint-disable-next-line no-await-in-loop
+        const response = await api.writeFileResource(resource, item.file, (r) => r, {
+          signal,
+          onUploadProgress: (event) => {
+            reportProgress(index, item.relativePath, fileBytesLoaded(item.file, event));
+          },
+        });
+        if (response && response.ok) {
+          uploaded.push({ resource, name: item.relativePath });
+          reportProgress(index, item.relativePath, item.file.size || 0);
+          bytesBefore += item.file.size || 0;
+        } else {
+          let error = (response && response.statusText) || 'upload failed';
+          try {
+            // eslint-disable-next-line no-await-in-loop
+            const data = await response.json();
+            if (data && data.error) {
+              error = data.error;
+            }
+          } catch (e) {
+            // keep statusText
+          }
+          failed.push({ resource, name: item.relativePath, error });
+        }
+      } catch (e) {
+        if (e && e.name === 'AbortError') {
+          cancelled = true;
+          break;
+        }
+        failed.push({
+          resource,
+          name: item.relativePath,
+          error: (e && e.message) || 'upload failed',
+        });
+      }
+    }
+
+    // Refresh destination and each ancestor directory that received files.
+    const dirsToRefresh = new Set([destinationUrl]);
+    uploaded.forEach(({ name }) => {
+      const parts = String(name).split('/').filter(Boolean);
+      let url = destinationUrl;
+      for (let i = 0; i < parts.length - 1; i += 1) {
+        url = api.childResourceForName(parts[i], url);
+        dirsToRefresh.add(url);
+      }
+    });
+    directories.forEach((relativePath) => {
+      const parts = String(relativePath).split('/').filter(Boolean);
+      let url = destinationUrl;
+      parts.forEach((part) => {
+        url = api.childResourceForName(part, url);
+        dirsToRefresh.add(url);
+      });
+    });
+
+    await Promise.all(Array.from(dirsToRefresh).map((url) => dispatch(directoryRead(url))));
+    dispatch(explorerExpandUrls(Array.from(dirsToRefresh)));
+
+    const { buffers } = getState().edit;
+    uploaded.forEach(({ resource }) => {
+      if (buffers.has(resource)) {
+        clearModifiedBuffer(resource);
+        dispatch(bufferRead(resource));
+      }
+    });
+
+    return { uploaded, failed, cancelled };
+  };

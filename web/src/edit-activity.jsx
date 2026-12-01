@@ -12,6 +12,7 @@ import { commandService } from './services';
 import OS from './utils';
 import { bufferIsEditable, bufferIsAudio } from './model/edit-helpers';
 import { projectForResource, resolvePlayResource } from './model/buffer-project';
+import { virtualPathsUnder } from './model/explorer-drop';
 import ReplActivity from './bound-repl-activity';
 
 import './edit-activity.css';
@@ -531,6 +532,9 @@ class EditActivity extends Component {
     this.props.explorerResourceRename(resource, name, virtual);
   };
 
+  virtualNamesForDirectory = (destinationUrl) =>
+    virtualPathsUnder(this.props.buffers, destinationUrl);
+
   isText = (buffer) => buffer && bufferIsEditable(buffer);
 
   isAudio = (buffer) => buffer && bufferIsAudio(buffer);
@@ -743,6 +747,8 @@ class EditActivity extends Component {
             updateProject={this.props.explorerUpdateProject}
             getProjectSummary={this.props.explorerGetProjectSummary}
             refreshDustSubtree={this.props.explorerRefreshDustSubtree}
+            filesUpload={this.props.explorerFilesUpload}
+            virtualNamesForDirectory={this.virtualNamesForDirectory}
             collapsedCategories={this.props.collapsedCategories}
             sectionOrder={this.props.sectionOrder}
             sectionHeights={this.props.sectionHeights}
