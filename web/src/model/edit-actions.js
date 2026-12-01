@@ -228,7 +228,7 @@ export const bufferRead = (resource) => (dispatch) => {
           });
         }
       } else {
-        dispatch(bufferReadFailure(resource));
+        dispatch(bufferReadFailure(resource, response.statusText || 'file not found'));
       }
     })
     .catch((error) => {

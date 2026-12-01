@@ -356,11 +356,12 @@ class EditActivity extends Component {
   render() {
     const activeBuffer = this.props.activeBuffer;
     const buffer = this.getActiveBuffer();
+    const bufferError = buffer && buffer.get('error');
 
-    const canEdit = this.isText(buffer);
+    const canEdit = !bufferError && this.isText(buffer);
     const code = canEdit ? buffer.get('value') : '';
 
-    const canListen = this.isAudio(buffer);
+    const canListen = !bufferError && this.isAudio(buffer);
 
     const enabledTools = tools.map((t) => ({ ...t, disabled: !(canEdit || t.alwaysEnable) }));
 
@@ -441,6 +442,12 @@ class EditActivity extends Component {
       </div>
     );
 
+    const missing = (
+      <div className="landing-pane">
+        <span className="message">{bufferError || 'file not found'}</span>
+      </div>
+    );
+
     const sidebarSplitStyle = {
       height: this.props.height,
       width: this.props.width,
@@ -454,7 +461,9 @@ class EditActivity extends Component {
     // MAINT: this is ugly, ideally there would be states in the model which
     // correspond to each pane and the whole component refactored
     let element = loading;
-    if (buffer) {
+    if (bufferError) {
+      element = missing;
+    } else if (buffer) {
       element = canListen ? listener : editor;
     } else if (!activeBuffer) {
       element = landing;
