@@ -25,7 +25,12 @@ const TreeHeader = (props) => {
     { 'active-buffer': props.node.activeBuffer },
     { 'active-selection': props.node.activeNode && !props.node.activeBuffer },
   );
-  return <span className={className}>{props.node.name}</span>;
+  return (
+    <span className={className}>
+      <span className="explorer-entry-name">{props.node.name}</span>
+      {props.node.modified ? <span className="modified-dot" aria-hidden="true" /> : null}
+    </span>
+  );
 };
 
 const explorerDecorators = {

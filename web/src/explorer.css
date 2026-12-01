@@ -105,9 +105,28 @@
 }
 
 .explorer-entry {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
   padding: 0.1em;
   color: var(--neutral-medium-default);
   cursor: default;
+}
+
+.explorer-entry-name {
+  min-width: 0;
+}
+
+.modified-dot {
+  flex: 0 0 auto;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background-color: var(--critical-medium-default);
+  margin-left: auto;
+  /* Clear the 10px overlay scroll rail plus a small gap. */
+  margin-right: 16px;
 }
 
 .dirty {
