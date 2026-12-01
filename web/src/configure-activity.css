@@ -26,6 +26,7 @@
   display: flex;
   align-items: center;
   margin-bottom: 15px;
+  margin-left: 1.5em;
 }
 
 .configure-label {

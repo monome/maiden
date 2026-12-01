@@ -60,7 +60,7 @@ class ConfigureActivity extends Component {
     return (
       <div className="configure-activity" style={this.state.style}>
         <div className="configure-upper">
-          <div className="configure-header">editor options</div>
+          <div className="configure-header">editor</div>
           <div className="configure-item">
             <div className="configure-label">key bindings:</div>
             <div className="configure-options">
@@ -77,7 +77,7 @@ class ConfigureActivity extends Component {
             </div>
           </div>
           <div className="configure-item">
-            <div className="configure-label">editor theme:</div>
+            <div className="configure-label">theme:</div>
             <div className="configure-options">
               {this.renderEditorOption('editorTheme', 'light', 'light')}
               {this.renderEditorOption('editorTheme', 'dark', 'dark')}
