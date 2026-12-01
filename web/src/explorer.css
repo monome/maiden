@@ -145,6 +145,11 @@
   background-color: var(--neutral-surface-selected);
 }
 
+.dirty.active-buffer,
+.dirty.active-selection {
+  color: var(--critical-medium-default);
+}
+
 .explorer-list-item {
   display: flex;
 }
