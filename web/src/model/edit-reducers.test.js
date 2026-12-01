@@ -33,7 +33,7 @@ it('BUFFER_READ_SUCCESS stores lastModified and clears stale flags', () => {
   expect(buffer.get('stale')).toBe(false);
   expect(buffer.get('staleDismissed')).toBe(false);
   expect(buffer.get('modified')).toBe(false);
-  expect(buffer.get('project')).toBeNull();
+  expect(buffer.get('project')).toBe('a');
 });
 
 it('BUFFER_READ_SUCCESS tags project for nested project paths', () => {
