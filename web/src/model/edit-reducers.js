@@ -135,6 +135,7 @@ const handleScriptNew = (action, state) => {
     ...state,
     rootNodes: newRootNodes,
     activeBuffer: newResource,
+    activeNode: newResource,
     buffers: state.buffers.set(newResource, newBuffer),
   };
 };

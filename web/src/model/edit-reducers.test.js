@@ -93,7 +93,7 @@ it('BUFFER_SAVE_SUCCESS updates lastModified and clears stale', () => {
 it('SCRIPT_NEW beside a project file tags the new buffer with that project', () => {
   const sibling = '/api/v1/dust/code/awake/awake.lua';
   const initial = {
-    activeBuffer: undefined,
+    activeBuffer: sibling,
     rootNodes: fromJS([
       {
         name: 'dust',
@@ -114,7 +114,7 @@ it('SCRIPT_NEW beside a project file tags the new buffer with that project', () 
       },
     ]),
     buffers: new Map(),
-    activeNode: undefined,
+    activeNode: sibling,
     expandedNodes: new Set(),
   };
 
@@ -129,6 +129,8 @@ it('SCRIPT_NEW beside a project file tags the new buffer with that project', () 
   const newResource = '/api/v1/dust/code/awake/helper.lua';
   expect(state.buffers.has(newResource)).toBe(true);
   expect(state.buffers.get(newResource).get('project')).toBe('awake');
+  expect(state.activeBuffer).toBe(newResource);
+  expect(state.activeNode).toBe(newResource);
 });
 
 it('BUFFER_CHANGE keeps the existing project tag', () => {
