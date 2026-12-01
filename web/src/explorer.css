@@ -78,7 +78,8 @@
 }
 
 .explorer-section.drag-over > .explorer-header,
-.explorer-header.drag-over {
+.explorer-header.drag-over,
+.explorer-tree-row.drag-over {
   border-bottom-color: var(--neutral-medium-default);
   background-color: var(--neutral-surface-selected);
 }

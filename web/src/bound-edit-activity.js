@@ -34,6 +34,7 @@ import {
   explorerToggleNode,
   explorerRevealNodeByURL,
   directoryCreate,
+  filesUpload,
 } from './model/edit-actions';
 
 import {
@@ -250,6 +251,8 @@ const mapDispatchToProps = (dispatch) => ({
   explorerDirectoryCreate: (resource, name, category) => {
     dispatch(directoryCreate(resource, name, category));
   },
+  explorerFilesUpload: (destinationUrl, files, options) =>
+    dispatch(filesUpload(destinationUrl, files, options)),
   explorerToggleCategory: (name, options) => {
     dispatch(toggleCategory(name, options));
   },

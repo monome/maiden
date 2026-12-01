@@ -71,6 +71,63 @@ class API {
     }).then(cb);
   }
 
+  // Upload raw file bytes via XHR so upload progress events are available.
+  // No If-Unmodified-Since; used for confirmed overwrite.
+  static writeFileResource(resource, file, cb, options = {}) {
+    const formData = new FormData();
+    formData.append('value', file, file.name);
+
+    const promise = new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open('PUT', resource);
+      xhr.responseType = 'text';
+
+      if (options.onUploadProgress) {
+        xhr.upload.onprogress = (event) => {
+          options.onUploadProgress(event);
+        };
+      }
+
+      if (options.signal) {
+        if (options.signal.aborted) {
+          reject(new DOMException('Aborted', 'AbortError'));
+          return;
+        }
+        const onAbort = () => {
+          xhr.abort();
+        };
+        options.signal.addEventListener('abort', onAbort, { once: true });
+        xhr.addEventListener(
+          'loadend',
+          () => {
+            options.signal.removeEventListener('abort', onAbort);
+          },
+          { once: true },
+        );
+      }
+
+      xhr.onload = () => {
+        resolve({
+          ok: xhr.status >= 200 && xhr.status < 300,
+          status: xhr.status,
+          statusText: xhr.statusText || '',
+          json: () => {
+            try {
+              return Promise.resolve(JSON.parse(xhr.responseText || '{}'));
+            } catch (e) {
+              return Promise.reject(e);
+            }
+          },
+        });
+      };
+      xhr.onerror = () => reject(new TypeError('Network request failed'));
+      xhr.onabort = () => reject(new DOMException('Aborted', 'AbortError'));
+      xhr.send(formData);
+    });
+
+    return promise.then(cb);
+  }
+
   static headResource(resource) {
     return fetch(resource, { method: 'HEAD', cache: 'no-store' }).then((response) => ({
       ok: response.ok,
@@ -126,9 +183,13 @@ class API {
   static createFolder(resource, cb) {
     const url = new URL(resource, document.location.origin);
     url.searchParams.append('kind', 'directory');
-    fetch(url, {
+    const request = fetch(url, {
       method: 'PUT',
-    }).then(cb);
+    });
+    if (cb) {
+      request.then(cb);
+    }
+    return request;
   }
 
   static getReplEndpoints(cb) {
