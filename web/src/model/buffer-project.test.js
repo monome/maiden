@@ -30,7 +30,7 @@ describe('projectForResource', () => {
   });
 
   it('returns null for a top-level code file', () => {
-    expect(projectForResource('/api/v1/dust/code/a.lua')).toBeNull();
+    expect(projectForResource('/api/v1/dust/code/no-folder.lua')).toBe('no-folder');
   });
 
   it('returns null for the project directory itself', () => {
@@ -53,17 +53,31 @@ describe('projectForResource', () => {
 
 describe('buffersForProject', () => {
   const buffers = new Map({
-    '/api/v1/dust/code/awake/awake.lua': new Map({ project: 'awake', value: 'a' }),
+    '/api/v1/dust/code/awake/awake.lua': new Map({ project: 'awake', value: 'awake' }),
+    '/api/v1/dust/code/awake/awake-alt.lua': new Map({ project: 'awake', value: 'awake-alt' }),
     '/api/v1/dust/code/awake/lib/x.lua': new Map({ project: 'awake', value: 'x' }),
     '/api/v1/dust/code/other/y.lua': new Map({ project: 'other', value: 'y' }),
-    '/api/v1/dust/code/a.lua': new Map({ project: null, value: 'a' }),
+    '/api/v1/dust/code/no-folder.lua': new Map({ project: 'no-folder', value: 'no-folder' }),
   });
 
   it('filters to buffers tagged with the project', () => {
     const result = buffersForProject(buffers, 'awake');
-    expect(result.size).toBe(2);
+    expect(result.size).toBe(3);
     expect(result.has('/api/v1/dust/code/awake/awake.lua')).toBe(true);
+    expect(result.has('/api/v1/dust/code/awake/awake-alt.lua')).toBe(true);
     expect(result.has('/api/v1/dust/code/awake/lib/x.lua')).toBe(true);
+    expect(result.has('/api/v1/dust/code/other/y.lua')).toBe(false);
+    expect(result.has('/api/v1/dust/code/no-folder/no-folder.lua')).toBe(false);
+  });
+
+  it('filters to a different project', () => {
+    const other = buffersForProject(buffers, 'other');
+    expect(other.size).toBe(1);
+    expect(other.has('/api/v1/dust/code/other/y.lua')).toBe(true);
+
+    const noFolder = buffersForProject(buffers, 'no-folder');
+    expect(noFolder.size).toBe(1);
+    expect(noFolder.has('/api/v1/dust/code/no-folder.lua')).toBe(true);
   });
 
   it('returns an empty map when project is missing', () => {

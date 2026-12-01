@@ -10,15 +10,24 @@ const pathSegments = (resource) =>
     .filter((segment) => segment.length > 0);
 
 // Return the dust/code project name for a resource, or null when the path is
-// not under a project directory (top-level code file, project dir itself, etc.).
+// not a project (project dir itself, non-code paths, etc.). Top-level code
+// files use the basename without extension as their project name.
 export const projectForResource = (resource) => {
   const segments = pathSegments(resource);
   for (let i = 0; i < segments.length - 2; i += 1) {
     if (segments[i] === 'dust' && segments[i + 1] === 'code') {
       const projectSegment = segments[i + 2];
-      // Need at least one more path segment below the project directory.
+      // Project directory itself, or a top-level file under dust/code.
       if (i + 3 >= segments.length) {
-        return null;
+        const parsed = parsePath(projectSegment);
+        if (!parsed.ext) {
+          return null;
+        }
+        try {
+          return decodeURIComponent(parsed.name);
+        } catch (e) {
+          return parsed.name;
+        }
       }
       try {
         return decodeURIComponent(projectSegment);
