@@ -20,6 +20,7 @@ import {
 import {
   ROOT_LIST_SUCCESS,
   BUFFER_READ_SUCCESS,
+  BUFFER_READ_FAILURE,
   DIRECTORY_READ_SUCCESS,
   BUFFER_SAVE_SUCCESS,
   BUFFER_SELECT,
@@ -73,6 +74,7 @@ edit: {
             stale: <bool>,
             staleDismissed: <bool>,
             project: <string|null>,
+            error: <string|undefined>,
         }
     })
 }
@@ -325,6 +327,22 @@ const edit = (state = initialEditState, action) => {
           }),
         ),
       };
+
+    case BUFFER_READ_FAILURE: {
+      const error =
+        (action.error && action.error.message) || action.error || 'file not found';
+      return {
+        ...state,
+        buffers: state.buffers.set(
+          action.resource,
+          new Map({
+            error: String(error),
+            modified: false,
+            project: projectForResource(action.resource),
+          }),
+        ),
+      };
+    }
 
     case DIRECTORY_READ_SUCCESS:
       // console.log("splice", state.rootNodes, action.resource, action.value)

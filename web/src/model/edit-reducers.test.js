@@ -3,6 +3,7 @@ import { List, Map, Set, fromJS } from 'immutable';
 import scripts from './edit-reducers';
 import {
   BUFFER_READ_SUCCESS,
+  BUFFER_READ_FAILURE,
   BUFFER_SAVE_SUCCESS,
   BUFFER_MARK_STALE,
   BUFFER_DISMISS_STALE,
@@ -46,6 +47,19 @@ it('BUFFER_READ_SUCCESS tags project for nested project paths', () => {
     lastModified: 'Sun, 06 Nov 1994 08:49:37 GMT',
   });
   expect(state.buffers.get(resource).get('project')).toBe('awake');
+});
+
+it('BUFFER_READ_FAILURE stores an error buffer so loading can end', () => {
+  const resource = '/api/v1/dust/code/missing.lua';
+  const state = scripts(undefined, {
+    type: BUFFER_READ_FAILURE,
+    resource,
+    error: 'Not Found',
+  });
+  const buffer = state.buffers.get(resource);
+  expect(buffer.get('error')).toBe('Not Found');
+  expect(buffer.get('modified')).toBe(false);
+  expect(buffer.get('project')).toBe('missing');
 });
 
 it('stale mark, dismiss, and clear update buffer flags', () => {
