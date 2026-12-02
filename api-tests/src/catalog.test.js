@@ -51,10 +51,9 @@ describe('catalog api', () => {
 
   it('POST install from unknown catalog returns 404', async () => {
     const catalog = uniqueId('no_catalog');
-    const { status, body } = await json(
-      `/api/v1/catalog/${catalog}/install/someproject`,
-      { method: 'POST' },
-    );
+    const { status, body } = await json(`/api/v1/catalog/${catalog}/install/someproject`, {
+      method: 'POST',
+    });
     expect(status).toBe(404);
     expect(body.error).toBe('unable to find script catalog');
   });

@@ -19,9 +19,7 @@ describe('unit api', () => {
   });
 
   it('GET with unrecognized do returns 503 without dbus or 400 with dbus', async () => {
-    const { status, body } = await json(
-      '/api/v1/unit/maiden-api-tests-unused.service?do=nope',
-    );
+    const { status, body } = await json('/api/v1/unit/maiden-api-tests-unused.service?do=nope');
     expect([400, 503]).toContain(status);
     expect(body).toEqual(expect.objectContaining({ error: expect.any(String) }));
     if (status === 503) {
