@@ -105,9 +105,9 @@ describe('dust api', () => {
 
       const { status, body } = await json(`/api/v1/dust/${dir}`);
       expect(status).toBe(200);
-      const names = body.entries.map(e => e.name);
+      const names = body.entries.map((e) => e.name);
       expect(names).toContain('visible.txt');
-      expect(names.some(n => n.startsWith('.'))).toBe(false);
+      expect(names.some((n) => n.startsWith('.'))).toBe(false);
     });
   });
 
@@ -181,7 +181,7 @@ describe('dust api', () => {
 
       const listing = await json(`/api/v1/dust/${dir}`);
       expect(listing.status).toBe(200);
-      const entry = listing.body.entries.find(e => e.name === '#awake.lua#');
+      const entry = listing.body.entries.find((e) => e.name === '#awake.lua#');
       expect(entry).toBeTruthy();
       expect(entry.url).toMatch(/%23awake\.lua%23$/);
 
@@ -248,7 +248,7 @@ describe('dust api', () => {
       const lmBefore = before.headers.get('last-modified');
       expect(lmBefore).toMatch(httpDate);
 
-      await new Promise(r => setTimeout(r, 1100));
+      await new Promise((r) => setTimeout(r, 1100));
       await writeFile(file, 'v2\n', 'mtime-change.txt');
 
       const after = await request(`/api/v1/dust/${file}`, { method: 'HEAD' });
@@ -292,7 +292,7 @@ describe('dust api', () => {
       const head = await request(`/api/v1/dust/${file}`, { method: 'HEAD' });
       const lm = head.headers.get('last-modified');
 
-      await new Promise(r => setTimeout(r, 1100));
+      await new Promise((r) => setTimeout(r, 1100));
       await writeFile(file, 'device-changed\n', 'cond-412.txt');
 
       const conflict = await request(`/api/v1/dust/${file}`, {
