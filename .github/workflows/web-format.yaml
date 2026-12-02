@@ -1,0 +1,46 @@
+name: web-format
+
+on:
+  workflow_call:
+    inputs:
+      run:
+        description: Whether to run the format check
+        type: boolean
+        default: true
+
+jobs:
+  format:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Skip when unchanged
+        if: ${{ !inputs.run }}
+        run: echo "web unchanged; skipping format check"
+
+      - uses: actions/checkout@v4
+        if: ${{ inputs.run }}
+
+      - uses: actions/setup-node@v7
+        if: ${{ inputs.run }}
+        with:
+          node-version-file: 'web/package.json'
+
+      - name: Enable Corepack
+        if: ${{ inputs.run }}
+        run: corepack enable
+
+      - uses: actions/setup-node@v7
+        if: ${{ inputs.run }}
+        with:
+          node-version-file: 'web/package.json'
+          cache: 'yarn'
+          cache-dependency-path: 'web/yarn.lock'
+
+      - name: Install dependencies
+        if: ${{ inputs.run }}
+        working-directory: web
+        run: yarn install --immutable
+
+      - name: Check formatting
+        if: ${{ inputs.run }}
+        working-directory: web
+        run: yarn lint

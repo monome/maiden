@@ -15,7 +15,48 @@ on:
   pull_request:
 
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      web: ${{ steps.filter.outputs.web }}
+      api-tests: ${{ steps.filter.outputs.api-tests }}
+      backend: ${{ steps.filter.outputs.backend }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          filters: |
+            web:
+              - 'web/**'
+              - '.github/workflows/web-format.yaml'
+            api-tests:
+              - 'api-tests/**'
+              - '.github/workflows/api-tests-format.yaml'
+            backend:
+              - 'backend/**'
+              - '.github/workflows/backend-format.yaml'
+
+  web-format:
+    needs: changes
+    uses: ./.github/workflows/web-format.yaml
+    with:
+      run: ${{ needs.changes.outputs.web == 'true' }}
+
+  api-tests-format:
+    needs: changes
+    uses: ./.github/workflows/api-tests-format.yaml
+    with:
+      run: ${{ needs.changes.outputs.api-tests == 'true' }}
+
+  backend-format:
+    needs: changes
+    uses: ./.github/workflows/backend-format.yaml
+    with:
+      run: ${{ needs.changes.outputs.backend == 'true' }}
+
   build:
+    needs: [web-format, api-tests-format, backend-format]
     runs-on: ubuntu-latest
 
     steps:

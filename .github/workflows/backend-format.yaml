@@ -1,0 +1,30 @@
+name: backend-format
+
+on:
+  workflow_call:
+    inputs:
+      run:
+        description: Whether to run the format check
+        type: boolean
+        default: true
+
+jobs:
+  format:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Skip when unchanged
+        if: ${{ !inputs.run }}
+        run: echo "backend unchanged; skipping format check"
+
+      - uses: actions/checkout@v4
+        if: ${{ inputs.run }}
+
+      - uses: mlugg/setup-zig@v2
+        if: ${{ inputs.run }}
+        with:
+          version: 0.17.1
+
+      - name: Check formatting
+        if: ${{ inputs.run }}
+        working-directory: backend
+        run: zig fmt --check .
