@@ -634,7 +634,9 @@ it('DIRECTORY_READ_SUCCESS reattaches nested virtual nodes wiped by ancestor ref
     type: DIRECTORY_READ_SUCCESS,
     resource: code,
     value: {
-      entries: [{ name: 'awake', url: awake, children: [{ name: 'awake.lua', url: `${awake}/awake.lua` }] }],
+      entries: [
+        { name: 'awake', url: awake, children: [{ name: 'awake.lua', url: `${awake}/awake.lua` }] },
+      ],
     },
   });
 

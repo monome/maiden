@@ -563,9 +563,7 @@ class Section extends Component {
           onDrop={this.onDrop}
         />
         {keepScrollPane ? (
-          <ScrollArea
-            className={cx('explorer-section-tree', { 'is-collapsed-pane': isCollapsed })}
-          >
+          <ScrollArea className={cx('explorer-section-tree', { 'is-collapsed-pane': isCollapsed })}>
             {tree}
           </ScrollArea>
         ) : null}
@@ -739,10 +737,7 @@ class Explorer extends Component {
         next[item.name] = Math.max(MIN_SECTION_HEIGHT, roomForNonLast - allocated);
         return;
       }
-      const scaled = Math.max(
-        MIN_SECTION_HEIGHT,
-        Math.floor((item.height / sum) * roomForNonLast),
-      );
+      const scaled = Math.max(MIN_SECTION_HEIGHT, Math.floor((item.height / sum) * roomForNonLast));
       next[item.name] = scaled;
       allocated += scaled;
     });
