@@ -23,25 +23,25 @@ pub fn printHelp(io: std.Io) !void {
         .params = &params,
         .global_flags = true,
         .more =
-            \\websocket URLs are discovered via maiden/repl-endpoints.json from the api
-            \\host unless overriden by positional arguments.
-            \\
-            \\Keys:
-            \\  tab            switch norns / supercollider
-            \\  ctrl-b         focus script list
-            \\  ctrl-shift-b   show/hide script browser pane
-            \\  ctrl-p         play focused script
-            \\  ctrl-x         stop script
-            \\  ctrl-e / e     edit focused script in $EDITOR
-            \\  ctrl-u         update selected project (catalog / git)
-            \\  ctrl-n         new script (script pane focused)
-            \\  ctrl-backspace delete selected project directory
-            \\  ctrl-l         redraw
-            \\  ctrl-c/ctrl-q  quit
-            \\
-            \\Lines starting with ; are special commands:
-            \\  ;install <url>   install a project via the maiden server
-            \\  ;restart         restart the active unit (also ;start ;stop)
+        \\websocket URLs are discovered via maiden/repl-endpoints.json from the api
+        \\host unless overriden by positional arguments.
+        \\
+        \\Keys:
+        \\  tab            switch norns / supercollider
+        \\  ctrl-b         focus script list
+        \\  ctrl-shift-b   show/hide script browser pane
+        \\  ctrl-p         play focused script
+        \\  ctrl-x         stop script
+        \\  ctrl-e / e     edit focused script in $EDITOR
+        \\  ctrl-u         update selected project (catalog / git)
+        \\  ctrl-n         new script (script pane focused)
+        \\  ctrl-backspace delete selected project directory
+        \\  ctrl-l         redraw
+        \\  ctrl-c/ctrl-q  quit
+        \\
+        \\Lines starting with ; are special commands:
+        \\  ;install <url>   install a project via the maiden server
+        \\  ;restart         restart the active unit (also ;start ;stop)
         ,
     });
 }
