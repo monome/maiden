@@ -394,8 +394,7 @@ const handleBufferRehydrate = (action, state) => {
     if (parentPath && parentNode && nodeIsDir(parentNode)) {
       const existingPath = keyPathForResource(rootNodes, resource);
       const existingParentPath = existingPath ? keyPathParent(existingPath) : undefined;
-      const underCorrectParent =
-        existingParentPath && existingParentPath.equals(parentPath);
+      const underCorrectParent = existingParentPath && existingParentPath.equals(parentPath);
 
       if (existingPath && !underCorrectParent) {
         rootNodes = rootNodes.removeIn(existingPath);
@@ -469,8 +468,7 @@ const edit = (state = initialEditState, action) => {
           state,
         );
       }
-      const error =
-        (action.error && action.error.message) || action.error || 'file not found';
+      const error = (action.error && action.error.message) || action.error || 'file not found';
       return {
         ...state,
         buffers: state.buffers.set(
