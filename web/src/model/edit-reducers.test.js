@@ -49,6 +49,52 @@ it('BUFFER_SELECT opens an ephemeral tab and replaces it on the next select', ()
   expect(state.activeNode).toBe('/api/v1/dust/code/b.lua');
 });
 
+it('BUFFER_SELECT keeps a modified ephemeral tab and opens a new one', () => {
+  const dirty = '/api/v1/dust/code/a.lua';
+  const next = '/api/v1/dust/code/b.lua';
+  let state = scripts(undefined, { type: '@@INIT' });
+  state = {
+    ...state,
+    tabs: new List([new Map({ resource: dirty, pinned: false })]),
+    activeBuffer: dirty,
+    activeNode: dirty,
+    buffers: new Map({
+      [dirty]: new Map({ value: 'dirty', modified: true }),
+    }),
+  };
+
+  state = scripts(state, { type: BUFFER_SELECT, resource: next });
+  expect(state.tabs.size).toBe(2);
+  expect(state.tabs.getIn([0, 'resource'])).toBe(dirty);
+  expect(state.tabs.getIn([0, 'pinned'])).toBe(false);
+  expect(state.tabs.getIn([1, 'resource'])).toBe(next);
+  expect(state.tabs.getIn([1, 'pinned'])).toBe(false);
+  expect(state.activeBuffer).toBe(next);
+  expect(state.activeNode).toBe(next);
+});
+
+it('BUFFER_SELECT still replaces an unmodified ephemeral tab', () => {
+  const clean = '/api/v1/dust/code/a.lua';
+  const next = '/api/v1/dust/code/b.lua';
+  let state = scripts(undefined, { type: '@@INIT' });
+  state = {
+    ...state,
+    tabs: new List([new Map({ resource: clean, pinned: false })]),
+    activeBuffer: clean,
+    activeNode: clean,
+    buffers: new Map({
+      [clean]: new Map({ value: 'ok', modified: false }),
+    }),
+  };
+
+  state = scripts(state, { type: BUFFER_SELECT, resource: next });
+  expect(state.tabs.size).toBe(1);
+  expect(state.tabs.getIn([0, 'resource'])).toBe(next);
+  expect(state.tabs.getIn([0, 'pinned'])).toBe(false);
+  expect(state.activeBuffer).toBe(next);
+  expect(state.activeNode).toBe(next);
+});
+
 it('TAB_PIN and TAB_CLOSE keep the buffer map intact', () => {
   const resource = '/api/v1/dust/code/a.lua';
   let state = scripts(undefined, { type: '@@INIT' });

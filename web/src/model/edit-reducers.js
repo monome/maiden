@@ -91,6 +91,12 @@ const persistBufferRecovery = (resource, buffer, name) => {
   });
 };
 
+// Ephemeral tabs with modified buffers stay open; open a new tab instead.
+const canReplaceEphemeralTab = (state) => (resource) => {
+  const buffer = state.buffers.get(resource);
+  return !buffer || !buffer.get('modified');
+};
+
 /*
 
 edit: {
@@ -174,7 +180,7 @@ const handleScriptNew = (action, state) => {
 
   persistBufferRecovery(newResource, newBuffer, newName);
 
-  const opened = openOrReplaceTab(state.tabs, newResource);
+  const opened = openOrReplaceTab(state.tabs, newResource, canReplaceEphemeralTab(state));
   return {
     ...state,
     rootNodes: newRootNodes,
@@ -576,7 +582,7 @@ const edit = (state = initialEditState, action) => {
     }
 
     case BUFFER_SELECT: {
-      const opened = openOrReplaceTab(state.tabs, action.resource);
+      const opened = openOrReplaceTab(state.tabs, action.resource, canReplaceEphemeralTab(state));
       return {
         ...state,
         tabs: opened.tabs,
