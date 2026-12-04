@@ -205,10 +205,9 @@
 }
 
 .editor-project-badge-menu {
-  position: absolute;
-  right: 0;
-  top: calc(100% + 4px);
-  z-index: 20;
+  /* Portaled to document.body; top/right come from inline style. */
+  position: fixed;
+  z-index: 1000;
   min-width: 10em;
   max-height: 240px;
   overflow-y: auto;

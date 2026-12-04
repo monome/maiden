@@ -11,6 +11,8 @@ import {
   getDefaultRunnableResource,
   isTopLevelCodeScript,
   listProjectRootLuaScripts,
+  projectDirectoryNeedsLoad,
+  projectDirectoryResource,
   heuristicDefaultPlayScript,
   resolvePlayResource,
   resourceIsBelow,
@@ -194,6 +196,27 @@ describe('play script selection', () => {
   it('lists only top-level lua scripts for a project', () => {
     const scripts = listProjectRootLuaScripts(rootNodes, 'awake');
     expect(scripts.map((s) => s.name)).toEqual(['alt.lua', 'awake.lua']);
+  });
+
+  it('builds the project directory resource and detects unloaded listings', () => {
+    expect(projectDirectoryResource('awake')).toBe('/api/v1/dust/code/awake');
+    expect(projectDirectoryNeedsLoad(rootNodes, 'awake')).toBe(false);
+
+    const unloaded = fromJS([
+      {
+        name: 'dust',
+        url: '/api/v1/dust',
+        children: [
+          {
+            name: 'code',
+            url: '/api/v1/dust/code',
+            children: [{ name: 'awake', url: '/api/v1/dust/code/awake', children: [] }],
+          },
+        ],
+      },
+    ]);
+    expect(projectDirectoryNeedsLoad(unloaded, 'awake')).toBe(true);
+    expect(listProjectRootLuaScripts(unloaded, 'awake')).toEqual([]);
   });
 
   it('defaults to the script whose basename matches the project directory', () => {

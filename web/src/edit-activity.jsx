@@ -16,6 +16,8 @@ import {
   listProjectRootLuaScripts,
   resolvePlayResource,
   isTopLevelCodeScript,
+  projectDirectoryResource,
+  projectDirectoryNeedsLoad,
 } from './model/buffer-project';
 import ReplActivity from './bound-repl-activity';
 
@@ -125,6 +127,7 @@ class EditActivity extends Component {
   componentDidMount() {
     this.syncSidebarPanel();
     this.syncReplPanel();
+    this.ensurePlayScriptsListing();
   }
 
   getSnapshotBeforeUpdate(prevProps) {
@@ -170,7 +173,28 @@ class EditActivity extends Component {
     if (prevProps.ui.replHidden !== this.props.ui.replHidden) {
       this.syncReplPanel();
     }
+
+    if (activeBuffer !== prevProps.activeBuffer || this.props.rootNodes !== prevProps.rootNodes) {
+      this.ensurePlayScriptsListing();
+    }
   }
+
+  // Load the active project directory when it is present but empty so the
+  // project badge can discover multiple top-level scripts for its pulldown.
+  ensurePlayScriptsListing = () => {
+    const project = this.getActiveProject();
+    const { activeBuffer, rootNodes, directoryRead } = this.props;
+    if (!project || !activeBuffer || isTopLevelCodeScript(activeBuffer) || !directoryRead) {
+      return;
+    }
+    if (!projectDirectoryNeedsLoad(rootNodes, project)) {
+      return;
+    }
+    const projectDir = projectDirectoryResource(project);
+    if (projectDir) {
+      directoryRead(projectDir);
+    }
+  };
 
   getSidebarLayoutWidth() {
     // Toggle-hidden applies before onResize; snap-closed uses live pixels.
