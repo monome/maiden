@@ -11,16 +11,16 @@ export const tabIndexForResource = (tabs, resource) => {
   return tabs.findIndex((tab) => tab.get('resource') === resource);
 };
 
-export const ephemeralTabIndex = (tabs) => {
+export const ephemeralTabIndex = (tabs, canReplace = () => true) => {
   if (!tabs) {
     return -1;
   }
-  return tabs.findIndex((tab) => !tab.get('pinned'));
+  return tabs.findIndex((tab) => !tab.get('pinned') && canReplace(tab.get('resource')));
 };
 
 // Open or select a resource as a tab. Existing tabs are selected; otherwise
-// replace the ephemeral tab or append a new ephemeral one.
-export const openOrReplaceTab = (tabs, resource) => {
+// replace a replaceable ephemeral tab or append a new ephemeral one.
+export const openOrReplaceTab = (tabs, resource, canReplace = () => true) => {
   if (!resource) {
     return { tabs: tabs || new List(), activeBuffer: undefined };
   }
@@ -29,7 +29,7 @@ export const openOrReplaceTab = (tabs, resource) => {
   if (existing >= 0) {
     return { tabs: current, activeBuffer: resource };
   }
-  const ephemeral = ephemeralTabIndex(current);
+  const ephemeral = ephemeralTabIndex(current, canReplace);
   if (ephemeral >= 0) {
     return {
       tabs: current.set(ephemeral, makeTab(resource, false)),

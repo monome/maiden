@@ -25,6 +25,22 @@ describe('edit-tabs', () => {
     expect(result.activeBuffer).toBe('/api/v1/dust/code/b.lua');
   });
 
+  it('appends a new ephemeral tab when canReplace rejects the existing one', () => {
+    const dirty = '/api/v1/dust/code/a.lua';
+    const tabs = new List([makeTab(dirty, false)]);
+    const result = openOrReplaceTab(
+      tabs,
+      '/api/v1/dust/code/b.lua',
+      (resource) => resource !== dirty,
+    );
+    expect(result.tabs.size).toBe(2);
+    expect(result.tabs.getIn([0, 'resource'])).toBe(dirty);
+    expect(result.tabs.getIn([0, 'pinned'])).toBe(false);
+    expect(result.tabs.getIn([1, 'resource'])).toBe('/api/v1/dust/code/b.lua');
+    expect(result.tabs.getIn([1, 'pinned'])).toBe(false);
+    expect(result.activeBuffer).toBe('/api/v1/dust/code/b.lua');
+  });
+
   it('selects an existing tab without replacing the ephemeral one', () => {
     const tabs = new List([
       makeTab('/api/v1/dust/code/pinned.lua', true),
