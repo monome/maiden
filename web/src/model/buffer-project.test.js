@@ -198,9 +198,7 @@ describe('play script selection', () => {
 
   it('defaults to the script whose basename matches the project directory', () => {
     const scripts = listProjectRootLuaScripts(rootNodes, 'awake');
-    expect(heuristicDefaultPlayScript('awake', scripts)).toBe(
-      '/api/v1/dust/code/awake/awake.lua',
-    );
+    expect(heuristicDefaultPlayScript('awake', scripts)).toBe('/api/v1/dust/code/awake/awake.lua');
   });
 
   it('returns null when no matching project-named script exists', () => {

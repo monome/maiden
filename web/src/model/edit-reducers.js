@@ -598,8 +598,7 @@ const edit = (state = initialEditState, action) => {
         tabs: closed.tabs,
         activeBuffer: closed.activeBuffer,
         // Keep explorer selection aligned when the closed tab was the active node.
-        activeNode:
-          state.activeNode === action.resource ? closed.activeBuffer : state.activeNode,
+        activeNode: state.activeNode === action.resource ? closed.activeBuffer : state.activeNode,
       };
     }
 

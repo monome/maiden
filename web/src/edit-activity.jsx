@@ -193,9 +193,7 @@ class EditActivity extends Component {
     const toolbarWidth = this.state.toolbarWidth;
     const width = this.props.width - sidebarWidth - toolbarWidth - 1;
     const height =
-      this.getEditorHeight() -
-      EDITOR_TAB_BAR_HEIGHT -
-      (bannerVisible ? STALE_BANNER_HEIGHT : 0);
+      this.getEditorHeight() - EDITOR_TAB_BAR_HEIGHT - (bannerVisible ? STALE_BANNER_HEIGHT : 0);
     return {
       width,
       height,
