@@ -458,8 +458,7 @@ export const bufferSave =
 export const saveProjectBuffers = (project) => async (dispatch, getState) => {
   const projectBuffers = buffersForProject(getState().edit.buffers, project);
   const textBuffers = projectBuffers.filter(
-    (buffer) =>
-      typeof buffer.get('value') === 'string' && buffer.get('modified'),
+    (buffer) => typeof buffer.get('value') === 'string' && buffer.get('modified'),
   );
   const ordered = sortBuffersByHierarchyDepth(textBuffers);
   const results = [];
