@@ -1,4 +1,5 @@
 import React, { Component } from 'react';
+import { createPortal } from 'react-dom';
 import cx from 'classname';
 import { resourceBasename } from '../model/buffer-project';
 import './editor-tab-bar.css';
@@ -61,16 +62,28 @@ const EditorTab = (props) => {
 class ProjectBadge extends Component {
   constructor(props) {
     super(props);
-    this.state = { open: false };
+    this.state = { open: false, menuStyle: null };
     this.rootRef = React.createRef();
+    this.buttonRef = React.createRef();
+    this.menuRef = React.createRef();
   }
 
   componentDidMount() {
     document.addEventListener('mousedown', this.handleDocumentMouseDown, true);
+    window.addEventListener('resize', this.handleViewportChange);
+    window.addEventListener('scroll', this.handleViewportChange, true);
+  }
+
+  componentDidUpdate(prevProps, prevState) {
+    if (this.state.open && (!prevState.open || prevProps.scripts !== this.props.scripts)) {
+      this.updateMenuPosition();
+    }
   }
 
   componentWillUnmount() {
     document.removeEventListener('mousedown', this.handleDocumentMouseDown, true);
+    window.removeEventListener('resize', this.handleViewportChange);
+    window.removeEventListener('scroll', this.handleViewportChange, true);
   }
 
   handleDocumentMouseDown = (event) => {
@@ -78,8 +91,33 @@ class ProjectBadge extends Component {
       return;
     }
     const root = this.rootRef.current;
-    if (root && !root.contains(event.target)) {
-      this.setState({ open: false });
+    const menu = this.menuRef.current;
+    const insideRoot = root && root.contains(event.target);
+    const insideMenu = menu && menu.contains(event.target);
+    if (!insideRoot && !insideMenu) {
+      this.setState({ open: false, menuStyle: null });
+    }
+  };
+
+  handleViewportChange = () => {
+    if (this.state.open) {
+      this.updateMenuPosition();
+    }
+  };
+
+  updateMenuPosition = () => {
+    const button = this.buttonRef.current;
+    if (!button) {
+      return;
+    }
+    const rect = button.getBoundingClientRect();
+    const menuStyle = {
+      top: rect.bottom + 4,
+      right: Math.max(8, window.innerWidth - rect.right),
+    };
+    const prev = this.state.menuStyle;
+    if (!prev || prev.top !== menuStyle.top || prev.right !== menuStyle.right) {
+      this.setState({ menuStyle });
     }
   };
 
@@ -87,11 +125,16 @@ class ProjectBadge extends Component {
     if (!this.props.hasMenu) {
       return;
     }
-    this.setState((state) => ({ open: !state.open }));
+    this.setState((state) => {
+      if (state.open) {
+        return { open: false, menuStyle: null };
+      }
+      return { open: true };
+    });
   };
 
   selectScript = (resource) => {
-    this.setState({ open: false });
+    this.setState({ open: false, menuStyle: null });
     if (this.props.onSelectPlayScript) {
       this.props.onSelectPlayScript(resource);
     }
@@ -103,12 +146,40 @@ class ProjectBadge extends Component {
       return <div className="editor-tab-bar-badge" />;
     }
 
+    const menu =
+      hasMenu && this.state.open
+        ? createPortal(
+            <ul
+              className="editor-project-badge-menu"
+              ref={this.menuRef}
+              style={this.state.menuStyle || { visibility: 'hidden' }}
+            >
+              {scripts.map((script) => (
+                <li key={script.resource}>
+                  <button
+                    type="button"
+                    className="editor-project-badge-menu-item"
+                    onClick={() => this.selectScript(script.resource)}
+                  >
+                    <span className="editor-project-badge-menu-check">
+                      {script.resource === selectedResource ? '✓' : ''}
+                    </span>
+                    <span>{script.name}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>,
+            document.body,
+          )
+        : null;
+
     return (
       <div className="editor-tab-bar-badge" ref={this.rootRef}>
         <button
           type="button"
           className={cx('editor-project-badge', { 'has-menu': hasMenu })}
           onClick={this.toggleMenu}
+          ref={this.buttonRef}
         >
           <span className="editor-project-badge-name">{project}</span>
           {hasMenu ? (
@@ -129,24 +200,7 @@ class ProjectBadge extends Component {
             </span>
           ) : null}
         </button>
-        {hasMenu && this.state.open ? (
-          <ul className="editor-project-badge-menu">
-            {scripts.map((script) => (
-              <li key={script.resource}>
-                <button
-                  type="button"
-                  className="editor-project-badge-menu-item"
-                  onClick={() => this.selectScript(script.resource)}
-                >
-                  <span className="editor-project-badge-menu-check">
-                    {script.resource === selectedResource ? '✓' : ''}
-                  </span>
-                  <span>{script.name}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        ) : null}
+        {menu}
       </div>
     );
   }

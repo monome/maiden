@@ -118,22 +118,45 @@ export const isTopLevelCodeScript = (resource) => {
   return segments.length - (dustIndex + 2) === 1;
 };
 
+// Canonical URL for a dust/code project directory.
+export const projectDirectoryResource = (project) => {
+  if (!project) {
+    return null;
+  }
+  return `${DUST_CODE_RESOURCE}/${encodeURIComponent(project)}`;
+};
+
 // Direct .lua children of a project directory, sorted by name.
 export const listProjectRootLuaScripts = (rootNodes, project) => {
   if (!project || !rootNodes) {
     return [];
   }
-  const projectDir = `${DUST_CODE_RESOURCE}/${encodeURIComponent(project)}`;
+  const projectDir = projectDirectoryResource(project);
   const node = nodeForResource(rootNodes, projectDir);
   if (!node || !nodeIsDir(node)) {
     return [];
   }
-  return node
-    .get('children')
+  const children = node.get('children');
+  if (!children) {
+    return [];
+  }
+  return children
     .filter((child) => !nodeIsDir(child) && String(child.get('name') || '').endsWith('.lua'))
     .map((child) => ({ name: child.get('name'), resource: child.get('url') }))
     .toArray()
     .sort((a, b) => a.name.localeCompare(b.name));
+};
+
+// True when the project directory exists in the listing but has not been loaded yet.
+export const projectDirectoryNeedsLoad = (rootNodes, project) => {
+  const projectDir = projectDirectoryResource(project);
+  if (!projectDir || !rootNodes) {
+    return false;
+  }
+  const node = nodeForResource(rootNodes, projectDir);
+  return Boolean(
+    node && nodeIsDir(node) && node.get('children') && node.get('children').size === 0,
+  );
 };
 
 // Among project-root scripts, the one whose basename matches the project dir.
