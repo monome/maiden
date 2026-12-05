@@ -1,8 +1,6 @@
 import { Map } from 'immutable';
 
-import { DUST_CODE_RESOURCE } from '../api';
 import parsePath from '../path-utils';
-import { nodeForResource, nodeIsDir } from './listing';
 
 // Split a resource URL into non-empty path segments.
 const pathSegments = (resource) =>
@@ -74,7 +72,7 @@ export const sortBuffersByHierarchyDepth = (buffers) => {
     });
 };
 
-// True when the resource is a .lua script at dust/code or at a project root.
+// True when the resource is a .lua script anywhere under dust/code.
 export const isResourceRunnable = (resource) => {
   const path = String(resource || '');
   if (!path.endsWith('.lua')) {
@@ -87,19 +85,8 @@ export const isResourceRunnable = (resource) => {
   if (dustIndex < 0) {
     return false;
   }
-  // Direct child of dust/code: dust, code, file.lua
-  // Direct child of project: dust, code, project, file.lua
-  const afterCode = segments.length - (dustIndex + 2);
-  return afterCode === 1 || afterCode === 2;
-};
-
-// Build the canonical entry-script URL for a project (name matches enclosing dir).
-export const getDefaultRunnableResource = ({ project } = {}) => {
-  if (!project) {
-    return null;
-  }
-  const encoded = encodeURIComponent(project);
-  return `${DUST_CODE_RESOURCE}/${encoded}/${encoded}.lua`;
+  // At least one path segment after dust/code (the .lua file itself).
+  return segments.length - (dustIndex + 2) >= 1;
 };
 
 // True when resource is a .lua file directly under dust/code.
@@ -118,71 +105,72 @@ export const isTopLevelCodeScript = (resource) => {
   return segments.length - (dustIndex + 2) === 1;
 };
 
-// Canonical URL for a dust/code project directory.
-export const projectDirectoryResource = (project) => {
-  if (!project) {
-    return null;
-  }
-  return `${DUST_CODE_RESOURCE}/${encodeURIComponent(project)}`;
-};
-
-// Direct .lua children of a project directory, sorted by name.
-export const listProjectRootLuaScripts = (rootNodes, project) => {
-  if (!project || !rootNodes) {
-    return [];
-  }
-  const projectDir = projectDirectoryResource(project);
-  const node = nodeForResource(rootNodes, projectDir);
-  if (!node || !nodeIsDir(node)) {
-    return [];
-  }
-  const children = node.get('children');
-  if (!children) {
-    return [];
-  }
-  return children
-    .filter((child) => !nodeIsDir(child) && String(child.get('name') || '').endsWith('.lua'))
-    .map((child) => ({ name: child.get('name'), resource: child.get('url') }))
-    .toArray()
-    .sort((a, b) => a.name.localeCompare(b.name));
-};
-
-// True when the project directory exists in the listing but has not been loaded yet.
-export const projectDirectoryNeedsLoad = (rootNodes, project) => {
-  const projectDir = projectDirectoryResource(project);
-  if (!projectDir || !rootNodes) {
+// True when resource is a .lua file inside a dust/code project folder (any depth).
+export const isDesignatablePlayScript = (resource) => {
+  if (!isResourceRunnable(resource) || isTopLevelCodeScript(resource)) {
     return false;
   }
-  const node = nodeForResource(rootNodes, projectDir);
-  return Boolean(
-    node && nodeIsDir(node) && node.get('children') && node.get('children').size === 0,
-  );
-};
-
-// Among project-root scripts, the one whose basename matches the project dir.
-// Returns null when that match is absent (no silent fallback).
-export const heuristicDefaultPlayScript = (project, scripts) => {
-  if (!project || !scripts || scripts.length === 0) {
-    return null;
-  }
-  const expected = `${project}.lua`;
-  const match = scripts.find((script) => script.name === expected);
-  return match ? match.resource : null;
+  return Boolean(projectForResource(resource));
 };
 
 // Resolve which resource Play should run for the active editor context.
-export const resolvePlayResource = ({ activeBuffer, project, scripts, playScripts } = {}) => {
+export const resolvePlayResource = ({ activeBuffer, project, playScripts } = {}) => {
   if (isTopLevelCodeScript(activeBuffer)) {
     return activeBuffer;
   }
-  if (!project) {
-    return null;
+  if (project) {
+    const override = playScripts && playScripts.get(project);
+    if (override) {
+      return override;
+    }
   }
-  const override = playScripts && playScripts.get(project);
-  if (override && (scripts || []).some((script) => script.resource === override)) {
-    return override;
+  if (isResourceRunnable(activeBuffer)) {
+    return activeBuffer;
   }
-  return heuristicDefaultPlayScript(project, scripts);
+  return null;
+};
+
+// Rewrite playScripts entries affected by a resource rename.
+export const rewritePlayScriptsOnRename = (playScripts, fromResource, toResource) => {
+  if (!playScripts || !fromResource || !toResource) {
+    return playScripts || new Map();
+  }
+
+  let next = playScripts;
+  playScripts.forEach((resource, project) => {
+    if (resource === fromResource) {
+      const newProject = projectForResource(toResource) || project;
+      next = next.delete(project);
+      if (newProject) {
+        next = next.set(newProject, toResource);
+      }
+      return;
+    }
+    if (resourceIsBelow(resource, fromResource)) {
+      const rewritten = rewriteResourceBelow(resource, fromResource, toResource);
+      const newProject = projectForResource(rewritten) || project;
+      next = next.delete(project);
+      if (newProject) {
+        next = next.set(newProject, rewritten);
+      }
+    }
+  });
+  return next;
+};
+
+// Drop playScripts entries whose resource is the deleted path or under it.
+export const rewritePlayScriptsOnDelete = (playScripts, deletedResource) => {
+  if (!playScripts || !deletedResource) {
+    return playScripts || new Map();
+  }
+
+  let next = playScripts;
+  playScripts.forEach((resource, project) => {
+    if (resource === deletedResource || resourceIsBelow(resource, deletedResource)) {
+      next = next.delete(project);
+    }
+  });
+  return next;
 };
 
 // True when resource is strictly under ancestor on a path-segment boundary.

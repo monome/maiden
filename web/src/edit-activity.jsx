@@ -11,14 +11,7 @@ import { ICONS } from './svg-icons';
 import { commandService } from './services';
 import OS from './utils';
 import { bufferIsEditable, bufferIsAudio } from './model/edit-helpers';
-import {
-  projectForResource,
-  listProjectRootLuaScripts,
-  resolvePlayResource,
-  isTopLevelCodeScript,
-  projectDirectoryResource,
-  projectDirectoryNeedsLoad,
-} from './model/buffer-project';
+import { projectForResource, resolvePlayResource } from './model/buffer-project';
 import ReplActivity from './bound-repl-activity';
 
 import './edit-activity.css';
@@ -127,7 +120,6 @@ class EditActivity extends Component {
   componentDidMount() {
     this.syncSidebarPanel();
     this.syncReplPanel();
-    this.ensurePlayScriptsListing();
   }
 
   getSnapshotBeforeUpdate(prevProps) {
@@ -173,28 +165,7 @@ class EditActivity extends Component {
     if (prevProps.ui.replHidden !== this.props.ui.replHidden) {
       this.syncReplPanel();
     }
-
-    if (activeBuffer !== prevProps.activeBuffer || this.props.rootNodes !== prevProps.rootNodes) {
-      this.ensurePlayScriptsListing();
-    }
   }
-
-  // Load the active project directory when it is present but empty so the
-  // project badge can discover multiple top-level scripts for its pulldown.
-  ensurePlayScriptsListing = () => {
-    const project = this.getActiveProject();
-    const { activeBuffer, rootNodes, directoryRead } = this.props;
-    if (!project || !activeBuffer || isTopLevelCodeScript(activeBuffer) || !directoryRead) {
-      return;
-    }
-    if (!projectDirectoryNeedsLoad(rootNodes, project)) {
-      return;
-    }
-    const projectDir = projectDirectoryResource(project);
-    if (projectDir) {
-      directoryRead(projectDir);
-    }
-  };
 
   getSidebarLayoutWidth() {
     // Toggle-hidden applies before onResize; snap-closed uses live pixels.
@@ -233,19 +204,10 @@ class EditActivity extends Component {
 
   getActiveProject = () => projectForResource(this.props.activeBuffer);
 
-  getPlayScripts = () => {
-    const project = this.getActiveProject();
-    if (!project || isTopLevelCodeScript(this.props.activeBuffer)) {
-      return [];
-    }
-    return listProjectRootLuaScripts(this.props.rootNodes, project);
-  };
-
   getPlayResource = () =>
     resolvePlayResource({
       activeBuffer: this.props.activeBuffer,
       project: this.getActiveProject(),
-      scripts: this.getPlayScripts(),
       playScripts: this.props.playScripts,
     });
 
@@ -279,13 +241,6 @@ class EditActivity extends Component {
         }}
       />,
     );
-  };
-
-  handlePlayScriptSelect = (resource) => {
-    const project = this.getActiveProject();
-    if (project) {
-      this.props.playScriptSelect(project, resource);
-    }
   };
 
   promptOverwrite = (resource, onConfirm) => {
@@ -555,12 +510,18 @@ class EditActivity extends Component {
 
     const canListen = !bufferError && this.isAudio(buffer);
     const playResource = this.getPlayResource();
-    const playScripts = this.getPlayScripts();
     const activeProject = this.getActiveProject();
 
     const enabledTools = tools.map((t) => {
       if (t.name === 'play') {
-        return { ...t, disabled: !playResource };
+        const playName = playResource ? resourceBasename(playResource) : null;
+        return {
+          ...t,
+          disabled: !playResource,
+          tooltipMessage: playName
+            ? `run ${playName} (${OS.metaKey()}P)`
+            : `run script (${OS.metaKey()}P)`,
+        };
       }
       return { ...t, disabled: !(canEdit || t.alwaysEnable) };
     });
@@ -591,12 +552,9 @@ class EditActivity extends Component {
         activeBuffer={activeBuffer}
         buffers={this.props.buffers}
         project={activeProject}
-        scripts={playScripts}
-        selectedPlayResource={playResource}
         onSelect={this.handleTabSelect}
         onPin={this.handleTabPin}
         onClose={this.handleTabClose}
-        onSelectPlayScript={this.handlePlayScriptSelect}
       />
     );
 
@@ -745,6 +703,7 @@ class EditActivity extends Component {
             explorerCollapseSections={this.props.explorerCollapseSections}
             explorerToggleNode={this.props.explorerToggleNode}
             explorerActiveNode={this.props.explorerActiveNode}
+            playScriptSelect={this.props.playScriptSelect}
             activeBuffer={activeBuffer}
             activeNode={this.props.activeNode}
             showModal={this.props.showModal}

@@ -172,7 +172,6 @@
 .editor-project-badge {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
   height: 100%;
   max-width: 12em;
   padding: 0 8px;
@@ -183,62 +182,11 @@
   cursor: default;
   font: inherit;
   font-weight: bold;
-  outline: none;
   box-sizing: border-box;
-}
-
-.editor-project-badge.has-menu {
-  cursor: pointer;
 }
 
 .editor-project-badge-name {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.editor-project-badge-caret {
-  display: inline-flex;
-  flex: 0 0 auto;
-  align-items: center;
-  line-height: 0;
-}
-
-.editor-project-badge-menu {
-  /* Portaled to document.body; top/right come from inline style. */
-  position: fixed;
-  z-index: 1000;
-  min-width: 10em;
-  max-height: 240px;
-  overflow-y: auto;
-  margin: 0;
-  padding: 4px 0;
-  list-style: none;
-  border: 1px solid var(--neutral-trim-default);
-  border-radius: 4px;
-  background: var(--neutral-surface-default);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
-}
-
-.editor-project-badge-menu-item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  padding: 4px 10px;
-  border: none;
-  background: transparent;
-  color: var(--neutral-medium-default);
-  cursor: pointer;
-  font: inherit;
-  text-align: left;
-}
-
-.editor-project-badge-menu-item:hover {
-  background: var(--neutral-surface-selected);
-}
-
-.editor-project-badge-menu-check {
-  width: 1em;
-  flex: 0 0 auto;
 }

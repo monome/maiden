@@ -1,42 +1,100 @@
 import React, { Component } from 'react';
 import cx from 'classname';
+import { Tooltip } from 'react-tooltip';
 import Tree, { decorators } from './components/tree';
 import treeStyle from './explorer-style';
 import './explorer.css';
+import './tool-tip.css';
 
 import ModalContent from './modal-content';
 import ModalGetName from './modal-get-name';
 import IconButton from './icon-button';
+import Icon from './icon';
 import { ICONS } from './svg-icons';
 import api, { isProtectedResource } from './api';
 import { USER_DATA_PATH } from './constants';
 import { moveSectionInOrder, orderSections } from './model/section-order';
 import { MIN_SECTION_HEIGHT } from './model/ui-actions';
+import { projectForResource } from './model/buffer-project';
 import ScrollArea from './components/scroll-area';
 import { ensurePanelGestureGuard } from './panel-gesture-guard';
 
 const SECTION_DRAG_TYPE = 'application/x-maiden-section';
 
 const TreeHeader = (props) => {
+  const { node, onToggleDesignated } = props;
   const className = cx(
     'explorer-entry',
     'noselect',
-    { dirty: props.node.modified },
-    { 'active-buffer': props.node.activeBuffer },
-    { 'active-selection': props.node.activeNode && !props.node.activeBuffer },
+    { dirty: node.modified },
+    { 'active-buffer': node.activeBuffer },
+    { 'active-selection': node.activeNode && !node.activeBuffer },
   );
+
+  const project = node.designatable ? projectForResource(node.url) : null;
+  const playTooltip = project
+    ? node.designated
+      ? `clear designated play script for "${project}"`
+      : `set designated play script for "${project}"`
+    : null;
+  const playTooltipId = project ? `explorer-play-${node.url}` : null;
+
+  const playToggle = node.designatable ? (
+    <span style={{ display: 'contents' }}>
+      <button
+        type="button"
+        className={cx('explorer-play-toggle', { 'is-designated': node.designated })}
+        aria-label={playTooltip}
+        aria-pressed={Boolean(node.designated)}
+        data-tooltip-id={playTooltipId}
+        data-tooltip-content={playTooltip}
+        data-tooltip-place="right"
+        onClick={(event) => {
+          event.stopPropagation();
+          if (onToggleDesignated) {
+            onToggleDesignated(node);
+          }
+        }}
+        onDoubleClick={(event) => event.stopPropagation()}
+      >
+        <Icon icon={ICONS.play3} size={14} color="currentColor" />
+      </button>
+      {playTooltipId ? (
+        <Tooltip
+          id={playTooltipId}
+          place="right"
+          delayShow={1000}
+          delayHide={500}
+          className="customTooltip"
+          positionStrategy="fixed"
+          openEvents={{ mouseenter: true, focus: true }}
+          closeEvents={{ mouseleave: true, blur: true }}
+        />
+      ) : null}
+    </span>
+  ) : null;
+
   return (
     <span className={className}>
-      <span className="explorer-entry-name">{props.node.name}</span>
-      {props.node.modified ? <span className="modified-dot" aria-hidden="true" /> : null}
+      <span className="explorer-entry-name">{node.name}</span>
+      {playToggle || node.modified ? (
+        <span className="explorer-entry-trailing">
+          {playToggle}
+          {node.modified ? <span className="modified-dot" aria-hidden="true" /> : null}
+        </span>
+      ) : null}
     </span>
   );
 };
 
-const explorerDecorators = {
+// Build once per owner so Header keeps a stable component type. Recreating it
+// on each render remounts the row label between clicks and breaks double-click pin.
+const createExplorerDecorators = (getOnToggleDesignated) => ({
   ...decorators,
-  Header: TreeHeader,
-};
+  Header: (headerProps) => (
+    <TreeHeader {...headerProps} onToggleDesignated={getOnToggleDesignated()} />
+  ),
+});
 
 const SectionHeader = (props) => {
   let buttons;
@@ -101,6 +159,7 @@ class Section extends Component {
       dragOver: false,
       resizing: false,
     };
+    this.explorerDecorators = createExplorerDecorators(() => this.onToggleDesignated);
   }
 
   componentDidMount() {
@@ -186,6 +245,21 @@ class Section extends Component {
   onDoubleClick = (node) => {
     if (!node.children && this.props.tabPin) {
       this.props.tabPin(node.url);
+    }
+  };
+
+  onToggleDesignated = (node) => {
+    if (!this.props.playScriptSelect || !node || !node.url) {
+      return;
+    }
+    const project = projectForResource(node.url);
+    if (!project) {
+      return;
+    }
+    if (node.designated) {
+      this.props.playScriptSelect(project, null);
+    } else {
+      this.props.playScriptSelect(project, node.url);
     }
   };
 
@@ -515,7 +589,7 @@ class Section extends Component {
         data={data}
         onToggle={this.onToggle}
         onDoubleClick={this.onDoubleClick}
-        decorators={explorerDecorators}
+        decorators={this.explorerDecorators}
       />
     ) : null;
 
@@ -627,6 +701,7 @@ const sectionSharedProps = (props, sectionUrls, lockHeights) => ({
   scriptDuplicate: props.scriptDuplicate,
   resourceDelete: props.resourceDelete,
   resourceRename: props.resourceRename,
+  playScriptSelect: props.playScriptSelect,
   showModal: props.showModal,
   hideModal: props.hideModal,
   activeBuffer: props.activeBuffer,
@@ -639,7 +714,23 @@ class Explorer extends Component {
     this.sectionRefs = {};
     // Track section URLs we have already applied the default collapse policy to.
     this.seenSectionUrls = new Set();
+    this.explorerDecorators = createExplorerDecorators(() => this.onToggleDesignated);
   }
+
+  onToggleDesignated = (node) => {
+    if (!this.props.playScriptSelect || !node || !node.url) {
+      return;
+    }
+    const project = projectForResource(node.url);
+    if (!project) {
+      return;
+    }
+    if (node.designated) {
+      this.props.playScriptSelect(project, null);
+    } else {
+      this.props.playScriptSelect(project, node.url);
+    }
+  };
 
   componentDidMount() {
     this.collapseNewNonCodeSections();
@@ -861,7 +952,7 @@ class Explorer extends Component {
               data={looseNodes}
               onToggle={this.onLooseToggle}
               onDoubleClick={this.onLooseDoubleClick}
-              decorators={explorerDecorators}
+              decorators={this.explorerDecorators}
             />
           </ScrollArea>
         ) : null}

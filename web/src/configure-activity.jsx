@@ -90,6 +90,7 @@ class ConfigureActivity extends Component {
               {this.renderEditorOption('minimap', true, 'on')}
             </div>
           </div>
+          <div className="configure-header">play</div>
           <div className="configure-item">
             <div className="configure-label">save all on play:</div>
             <div className="configure-options">
