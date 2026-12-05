@@ -118,21 +118,69 @@
   min-width: 0;
 }
 
+.explorer-entry-trailing {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  gap: 4px;
+  margin-left: auto;
+  /* Clear the 10px overlay scroll rail plus a small gap. */
+  margin-right: 16px;
+}
+
+.explorer-play-toggle {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  /* Keep the layout box at the prior row footprint; the svg paints larger. */
+  width: 12px;
+  height: 12px;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  /* Hover affordance: muted. Designated uses a heavier token so the states
+     stay distinct while the row is hovered. */
+  color: var(--interactive-medium-disabled);
+  cursor: pointer;
+  line-height: 0;
+  opacity: 0;
+  overflow: visible;
+}
+
+.explorer-play-toggle svg {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+}
+
+.explorer-tree li:hover > div .explorer-play-toggle {
+  opacity: 1;
+}
+
+.explorer-play-toggle.is-designated {
+  opacity: 1;
+  /* Match the editor play tool IconButton color. */
+  color: hsl(0, 0%, 59%);
+}
+
+.explorer-tree li:hover > div .explorer-play-toggle.is-designated {
+  color: hsl(0, 0%, 59%);
+}
+
 .modified-dot {
   flex: 0 0 auto;
   width: 6px;
   height: 6px;
   border-radius: 50%;
   background-color: var(--critical-medium-default);
-  margin-left: auto;
-  /* Clear the 10px overlay scroll rail plus a small gap. */
-  margin-right: 16px;
 }
 
 .dirty {
-  /* color: red; */
   color: var(--critical-medium-default);
-  font-style: italic;
 }
 
 .active-buffer {

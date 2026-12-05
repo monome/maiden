@@ -4,6 +4,7 @@ import EditActivity from './edit-activity';
 import { push as pushHistory } from './model/router';
 import { MATRON_COMPONENT, UNTITLED_SCRIPT, USER_DATA_PATH } from './constants';
 import { nodeForResource } from './model/listing';
+import { isDesignatablePlayScript, projectForResource } from './model/buffer-project';
 import api, { DUST_CODE_RESOURCE } from './api';
 import { resourceToEditPath } from './url-utils';
 
@@ -16,6 +17,11 @@ import {
   bufferChange,
   bufferSelect,
   bufferDismissStale,
+  tabPin,
+  tabClose,
+  bufferDiscard,
+  playScriptSelect,
+  saveProjectBuffers,
   scriptNew,
   scriptDuplicate,
   resourceDelete,
@@ -47,11 +53,19 @@ const getActiveBuffer = (editState) => editState.activeBuffer;
 const getActiveNodeResource = (editState) => editState.activeNode;
 const getRootNodes = (editState) => editState.rootNodes;
 const getExpandedNodes = (editState) => editState.expandedNodes;
+const getPlayScripts = (editState) => editState.playScripts;
 
 const getExplorerData = createSelector(
-  [getBuffers, getActiveBuffer, getActiveNodeResource, getRootNodes, getExpandedNodes],
-  (buffers, activeBuffer, activeNode, rootNodes, expandedNodes) => {
-    // enrich script listing w/ modification state, etc.
+  [
+    getBuffers,
+    getActiveBuffer,
+    getActiveNodeResource,
+    getRootNodes,
+    getExpandedNodes,
+    getPlayScripts,
+  ],
+  (buffers, activeBuffer, activeNode, rootNodes, expandedNodes, playScripts) => {
+    // enrich script listing w/ modification state, designated play, etc.
 
     const enrich = (items) =>
       items.map((l) => {
@@ -65,6 +79,12 @@ const getExplorerData = createSelector(
           item.loaded = true;
           item.modified = buffer.get('modified') || false;
           item.virtual = buffer.get('virtual') || false;
+        }
+
+        if (isDesignatablePlayScript(l.url)) {
+          item.designatable = true;
+          const project = projectForResource(l.url);
+          item.designated = Boolean(project && playScripts && playScripts.get(project) === l.url);
         }
 
         if (item.children) {
@@ -84,11 +104,13 @@ const getActiveNode = createSelector(
 );
 
 const mapStateToProps = (state) => {
-  const { activeBuffer, buffers } = state.edit;
+  const { activeBuffer, buffers, tabs, playScripts } = state.edit;
   return {
     activeBuffer,
     activeNode: getActiveNode(state.edit),
     buffers,
+    tabs,
+    playScripts,
     ui: state.ui,
     explorerData: getExplorerData(state.edit),
     collapsedCategories: state.ui.collapsedCategories,
@@ -130,16 +152,39 @@ const mapDispatchToProps = (dispatch) => ({
       dispatch(pushHistory(path));
     }
   },
+  tabPin: (resource) => {
+    dispatch(tabPin(resource));
+  },
+  tabClose: (resource) => {
+    dispatch((dispatchInner, getState) => {
+      dispatchInner(tabClose(resource));
+      const next = getState().edit.activeBuffer;
+      const path = next ? resourceToEditPath(next) : '#edit';
+      if (path) {
+        dispatchInner(pushHistory(path));
+      }
+    });
+  },
+  bufferDiscard: (resource) => {
+    dispatch((dispatchInner, getState) => {
+      dispatchInner(bufferDiscard(resource));
+      const next = getState().edit.activeBuffer;
+      const path = next ? resourceToEditPath(next) : '#edit';
+      if (path) {
+        dispatchInner(pushHistory(path));
+      }
+    });
+  },
+  playScriptSelect: (project, resource) => {
+    dispatch(playScriptSelect(project, resource));
+  },
+  saveProjectBuffers: (project) => dispatch(saveProjectBuffers(project)),
   bufferSave: (resource, code, completionCB = () => {}, options = {}) => {
     dispatch(bufferSave(resource, code, completionCB, options));
   },
   scriptRun: (resource) => {
     const file = api.fileFromResource(resource);
     if (file) {
-      if (file.includes('/lib/') || file.includes('/data/') || file.includes('/audio/')) {
-        console.log('files under /lib/, /data/, and /audio/ cannot be run as a script');
-        return;
-      }
       const cmd = `norns.script.load("${file}")`;
       dispatch(replSend(MATRON_COMPONENT, cmd));
     } else {

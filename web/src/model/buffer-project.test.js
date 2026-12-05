@@ -8,7 +8,11 @@ import {
   hierarchyDepth,
   sortBuffersByHierarchyDepth,
   isResourceRunnable,
-  getDefaultRunnableResource,
+  isTopLevelCodeScript,
+  isDesignatablePlayScript,
+  resolvePlayResource,
+  rewritePlayScriptsOnRename,
+  rewritePlayScriptsOnDelete,
   resourceIsBelow,
   rewriteResourceBelow,
   renameLoadedResourcesBelow,
@@ -117,8 +121,8 @@ describe('isResourceRunnable', () => {
     expect(isResourceRunnable('/api/v1/dust/code/foo.lua')).toBe(true);
   });
 
-  it('is false for nested lua under a project', () => {
-    expect(isResourceRunnable('/api/v1/dust/code/awake/lib/foo.lua')).toBe(false);
+  it('is true for nested lua under a project', () => {
+    expect(isResourceRunnable('/api/v1/dust/code/awake/lib/foo.lua')).toBe(true);
   });
 
   it('is false for non-lua files', () => {
@@ -130,23 +134,134 @@ describe('isResourceRunnable', () => {
   });
 });
 
-describe('getDefaultRunnableResource', () => {
-  it('returns the canonical entry script path', () => {
-    expect(getDefaultRunnableResource({ project: 'awake' })).toBe(
-      '/api/v1/dust/code/awake/awake.lua',
-    );
+describe('isDesignatablePlayScript', () => {
+  it('is true for project-root and nested lua scripts', () => {
+    expect(isDesignatablePlayScript('/api/v1/dust/code/awake/awake.lua')).toBe(true);
+    expect(isDesignatablePlayScript('/api/v1/dust/code/awake/lib/x.lua')).toBe(true);
   });
 
-  it('encodes the project name in the path', () => {
-    expect(getDefaultRunnableResource({ project: 'my proj' })).toBe(
-      '/api/v1/dust/code/my%20proj/my%20proj.lua',
-    );
+  it('is false for loose top-level code scripts', () => {
+    expect(isDesignatablePlayScript('/api/v1/dust/code/foo.lua')).toBe(false);
   });
 
-  it('returns null when project is missing', () => {
-    expect(getDefaultRunnableResource({})).toBeNull();
-    expect(getDefaultRunnableResource({ project: null })).toBeNull();
-    expect(getDefaultRunnableResource()).toBeNull();
+  it('is false for non-lua files', () => {
+    expect(isDesignatablePlayScript('/api/v1/dust/code/awake/readme.md')).toBe(false);
+  });
+});
+
+describe('play script selection', () => {
+  it('plays a top-level code script as itself', () => {
+    expect(isTopLevelCodeScript('/api/v1/dust/code/foo.lua')).toBe(true);
+    expect(
+      resolvePlayResource({
+        activeBuffer: '/api/v1/dust/code/foo.lua',
+        project: 'foo',
+        playScripts: new Map(),
+      }),
+    ).toBe('/api/v1/dust/code/foo.lua');
+  });
+
+  it('plays a nested lua file as itself when no designation is set', () => {
+    expect(
+      resolvePlayResource({
+        activeBuffer: '/api/v1/dust/code/awake/lib/x.lua',
+        project: 'awake',
+        playScripts: new Map(),
+      }),
+    ).toBe('/api/v1/dust/code/awake/lib/x.lua');
+  });
+
+  it('plays the active project-root script when no designation is set', () => {
+    expect(
+      resolvePlayResource({
+        activeBuffer: '/api/v1/dust/code/awake/alt.lua',
+        project: 'awake',
+        playScripts: new Map(),
+      }),
+    ).toBe('/api/v1/dust/code/awake/alt.lua');
+  });
+
+  it('uses a designated nested script over the active buffer', () => {
+    const playScripts = new Map({ awake: '/api/v1/dust/code/awake/lib/x.lua' });
+    expect(
+      resolvePlayResource({
+        activeBuffer: '/api/v1/dust/code/awake/alt.lua',
+        project: 'awake',
+        playScripts,
+      }),
+    ).toBe('/api/v1/dust/code/awake/lib/x.lua');
+  });
+
+  it('disables play for a non-lua file with no designation', () => {
+    expect(
+      resolvePlayResource({
+        activeBuffer: '/api/v1/dust/code/awake/readme.md',
+        project: 'awake',
+        playScripts: new Map(),
+      }),
+    ).toBeNull();
+  });
+
+  it('still plays a designated script when the active file is non-lua', () => {
+    const playScripts = new Map({ awake: '/api/v1/dust/code/awake/awake.lua' });
+    expect(
+      resolvePlayResource({
+        activeBuffer: '/api/v1/dust/code/awake/readme.md',
+        project: 'awake',
+        playScripts,
+      }),
+    ).toBe('/api/v1/dust/code/awake/awake.lua');
+  });
+});
+
+describe('rewritePlayScriptsOnRename and rewritePlayScriptsOnDelete', () => {
+  it('rewrites a designated file URL on rename', () => {
+    const playScripts = new Map({
+      awake: '/api/v1/dust/code/awake/alt.lua',
+      other: '/api/v1/dust/code/other/main.lua',
+    });
+    const next = rewritePlayScriptsOnRename(
+      playScripts,
+      '/api/v1/dust/code/awake/alt.lua',
+      '/api/v1/dust/code/awake/entry.lua',
+    );
+    expect(next.get('awake')).toBe('/api/v1/dust/code/awake/entry.lua');
+    expect(next.get('other')).toBe('/api/v1/dust/code/other/main.lua');
+  });
+
+  it('rewrites project key and URL when a project folder is renamed', () => {
+    const playScripts = new Map({
+      awake: '/api/v1/dust/code/awake/lib/x.lua',
+      other: '/api/v1/dust/code/other/main.lua',
+    });
+    const next = rewritePlayScriptsOnRename(
+      playScripts,
+      '/api/v1/dust/code/awake',
+      '/api/v1/dust/code/awake2',
+    );
+    expect(next.has('awake')).toBe(false);
+    expect(next.get('awake2')).toBe('/api/v1/dust/code/awake2/lib/x.lua');
+    expect(next.get('other')).toBe('/api/v1/dust/code/other/main.lua');
+  });
+
+  it('drops a designation when its file is deleted', () => {
+    const playScripts = new Map({
+      awake: '/api/v1/dust/code/awake/alt.lua',
+      other: '/api/v1/dust/code/other/main.lua',
+    });
+    const next = rewritePlayScriptsOnDelete(playScripts, '/api/v1/dust/code/awake/alt.lua');
+    expect(next.has('awake')).toBe(false);
+    expect(next.get('other')).toBe('/api/v1/dust/code/other/main.lua');
+  });
+
+  it('drops designations under a deleted project folder', () => {
+    const playScripts = new Map({
+      awake: '/api/v1/dust/code/awake/lib/x.lua',
+      other: '/api/v1/dust/code/other/main.lua',
+    });
+    const next = rewritePlayScriptsOnDelete(playScripts, '/api/v1/dust/code/awake');
+    expect(next.has('awake')).toBe(false);
+    expect(next.get('other')).toBe('/api/v1/dust/code/other/main.lua');
   });
 });
 
@@ -210,9 +325,19 @@ describe('saveProjectBuffers', () => {
     const blob = '/api/v1/dust/code/awake/sample.bin';
 
     const buffers = new Map({
-      [deep]: new Map({ project: 'awake', value: 'deep', lastModified: 't1' }),
-      [firstShallow]: new Map({ project: 'awake', value: 'a', lastModified: 't2' }),
-      [secondShallow]: new Map({ project: 'awake', value: 'mid', lastModified: 't3' }),
+      [deep]: new Map({ project: 'awake', value: 'deep', modified: true, lastModified: 't1' }),
+      [firstShallow]: new Map({
+        project: 'awake',
+        value: 'a',
+        modified: true,
+        lastModified: 't2',
+      }),
+      [secondShallow]: new Map({
+        project: 'awake',
+        value: 'mid',
+        modified: true,
+        lastModified: 't3',
+      }),
       [blob]: new Map({ project: 'awake', value: new Blob(['x']), lastModified: 't4' }),
     });
 

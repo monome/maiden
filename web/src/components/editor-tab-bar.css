@@ -1,0 +1,192 @@
+.editor-tab-bar {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: stretch;
+  height: 29px;
+  padding: 0;
+  background-color: var(--neutral-surface-default);
+  box-sizing: border-box;
+  font-family: monospace;
+  color: var(--neutral-medium-default);
+}
+
+.editor-tab-bar-tabs {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  align-items: stretch;
+}
+
+.editor-tab-bar-tabs-viewport {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  /* Overlay scrollbar is custom; keep native chrome out of layout. */
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.editor-tab-bar-tabs-viewport::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+.editor-tab-bar-tabs-row {
+  display: flex;
+  align-items: stretch;
+  height: 100%;
+  gap: 0;
+  width: max-content;
+}
+
+.editor-tab-bar-scroll-rail {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  z-index: 5;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms linear;
+}
+
+.editor-tab-bar-scroll-rail.is-visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.editor-tab-bar-scroll-thumb {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  min-width: 24px;
+  border-radius: 0;
+  background: var(--neutral-medium-default);
+  opacity: 0.35;
+  cursor: default;
+  box-sizing: border-box;
+  touch-action: none;
+}
+
+.editor-tab {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 6px;
+  height: 100%;
+  /* Left padding is 50% of the right-side space (pad + gap + close). */
+  padding: 0 8px 0 calc((8px + 6px + 10.5px) * 0.5);
+  border: none;
+  border-top: 1px solid transparent;
+  border-left: 1px solid transparent;
+  border-right: 1px solid transparent;
+  background: transparent;
+  color: var(--interactive-medium-default);
+  cursor: pointer;
+  font: inherit;
+  white-space: nowrap;
+  outline: none;
+  user-select: none;
+  box-sizing: border-box;
+}
+
+.editor-tab-label {
+  padding-bottom: 2px;
+  border-bottom: 2px solid transparent;
+}
+
+.editor-tab-ephemeral .editor-tab-label {
+  font-style: italic;
+}
+
+.editor-tab-modified {
+  color: var(--critical-medium-default);
+}
+
+.editor-tab-active {
+  color: var(--interactive-medium-selected);
+  font-weight: bold;
+  border-top-color: var(--neutral-trim-default);
+  border-left-color: var(--neutral-trim-default);
+  border-right-color: var(--neutral-trim-default);
+}
+
+/* Avoid doubling the vertical splitter on the first tab. */
+.editor-tab:first-child,
+.editor-tab-active:first-child {
+  border-left-color: transparent;
+}
+
+.editor-tab-active .editor-tab-label {
+  border-bottom-color: var(--interactive-medium-selected);
+}
+
+.editor-tab-active.editor-tab-modified {
+  color: var(--critical-medium-default);
+}
+
+.editor-tab-active.editor-tab-modified .editor-tab-label {
+  border-bottom-color: var(--critical-medium-default);
+}
+
+.editor-tab-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 10.5px;
+  height: 10.5px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  opacity: 0;
+  visibility: hidden;
+}
+
+.editor-tab-close-icon {
+  display: block;
+}
+
+.editor-tab:hover {
+  background: var(--neutral-surface-highlighted);
+}
+
+.editor-tab:hover .editor-tab-close,
+.editor-tab-active .editor-tab-close {
+  opacity: 1;
+  visibility: visible;
+}
+
+.editor-tab-bar-badge {
+  display: flex;
+  flex: 0 0 auto;
+  margin-left: 12px;
+  position: relative;
+}
+
+.editor-project-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 100%;
+  max-width: 12em;
+  padding: 0 8px;
+  border: none;
+  border-radius: 0;
+  background: var(--neutral-subdued-default);
+  color: var(--interactive-medium-default);
+  cursor: default;
+  font: inherit;
+  font-weight: bold;
+  box-sizing: border-box;
+}
+
+.editor-project-badge-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

@@ -10,7 +10,12 @@ import {
   BUFFER_DISMISS_STALE,
   BUFFER_CLEAR_STALE,
   BUFFER_CHANGE,
+  BUFFER_SELECT,
+  TAB_PIN,
+  TAB_CLOSE,
+  BUFFER_DISCARD,
   SCRIPT_NEW,
+  PLAY_SCRIPT_SELECT,
   RESOURCE_RENAME_SUCCESS,
   RESOURCE_DELETE_SUCCESS,
   DIRECTORY_READ_SUCCESS,
@@ -26,7 +31,173 @@ it('initial state should have empty list', () => {
   const state = scripts(undefined, { type: '@@INIT' });
   expect(state.rootNodes).toEqual(new List());
   expect(state.buffers).toEqual(new Map());
+  expect(state.tabs).toEqual(new List());
   expect(state.expandedNodes).toEqual(new Set());
+});
+
+it('BUFFER_SELECT opens an ephemeral tab and replaces it on the next select', () => {
+  let state = scripts(undefined, { type: '@@INIT' });
+  state = scripts(state, { type: BUFFER_SELECT, resource: '/api/v1/dust/code/a.lua' });
+  expect(state.tabs.size).toBe(1);
+  expect(state.tabs.getIn([0, 'pinned'])).toBe(false);
+  expect(state.activeBuffer).toBe('/api/v1/dust/code/a.lua');
+  expect(state.activeNode).toBe('/api/v1/dust/code/a.lua');
+
+  state = scripts(state, { type: BUFFER_SELECT, resource: '/api/v1/dust/code/b.lua' });
+  expect(state.tabs.size).toBe(1);
+  expect(state.tabs.getIn([0, 'resource'])).toBe('/api/v1/dust/code/b.lua');
+  expect(state.activeBuffer).toBe('/api/v1/dust/code/b.lua');
+  expect(state.activeNode).toBe('/api/v1/dust/code/b.lua');
+});
+
+it('BUFFER_SELECT keeps a modified ephemeral tab and opens a new one', () => {
+  const dirty = '/api/v1/dust/code/a.lua';
+  const next = '/api/v1/dust/code/b.lua';
+  let state = scripts(undefined, { type: '@@INIT' });
+  state = {
+    ...state,
+    tabs: new List([new Map({ resource: dirty, pinned: false })]),
+    activeBuffer: dirty,
+    activeNode: dirty,
+    buffers: new Map({
+      [dirty]: new Map({ value: 'dirty', modified: true }),
+    }),
+  };
+
+  state = scripts(state, { type: BUFFER_SELECT, resource: next });
+  expect(state.tabs.size).toBe(2);
+  expect(state.tabs.getIn([0, 'resource'])).toBe(dirty);
+  expect(state.tabs.getIn([0, 'pinned'])).toBe(false);
+  expect(state.tabs.getIn([1, 'resource'])).toBe(next);
+  expect(state.tabs.getIn([1, 'pinned'])).toBe(false);
+  expect(state.activeBuffer).toBe(next);
+  expect(state.activeNode).toBe(next);
+});
+
+it('BUFFER_SELECT still replaces an unmodified ephemeral tab', () => {
+  const clean = '/api/v1/dust/code/a.lua';
+  const next = '/api/v1/dust/code/b.lua';
+  let state = scripts(undefined, { type: '@@INIT' });
+  state = {
+    ...state,
+    tabs: new List([new Map({ resource: clean, pinned: false })]),
+    activeBuffer: clean,
+    activeNode: clean,
+    buffers: new Map({
+      [clean]: new Map({ value: 'ok', modified: false }),
+    }),
+  };
+
+  state = scripts(state, { type: BUFFER_SELECT, resource: next });
+  expect(state.tabs.size).toBe(1);
+  expect(state.tabs.getIn([0, 'resource'])).toBe(next);
+  expect(state.tabs.getIn([0, 'pinned'])).toBe(false);
+  expect(state.activeBuffer).toBe(next);
+  expect(state.activeNode).toBe(next);
+});
+
+it('TAB_PIN and TAB_CLOSE keep the buffer map intact', () => {
+  const resource = '/api/v1/dust/code/a.lua';
+  let state = scripts(undefined, { type: '@@INIT' });
+  state = scripts(state, {
+    type: BUFFER_READ_SUCCESS,
+    resource,
+    value: 'print(1)',
+    contentType: 'text/plain',
+    lastModified: 'Sun, 06 Nov 1994 08:49:37 GMT',
+  });
+  state = scripts(state, { type: BUFFER_SELECT, resource });
+  state = scripts(state, { type: TAB_PIN, resource });
+  expect(state.tabs.getIn([0, 'pinned'])).toBe(true);
+
+  state = scripts(state, { type: TAB_CLOSE, resource });
+  expect(state.tabs.size).toBe(0);
+  expect(state.activeBuffer).toBeUndefined();
+  expect(state.buffers.has(resource)).toBe(true);
+});
+
+it('TAB_CLOSE moves explorer selection to the next active buffer', () => {
+  const closed = '/api/v1/dust/code/a.lua';
+  const remaining = '/api/v1/dust/code/b.lua';
+  let state = scripts(undefined, { type: '@@INIT' });
+  state = {
+    ...state,
+    tabs: new List([
+      new Map({ resource: closed, pinned: true }),
+      new Map({ resource: remaining, pinned: true }),
+    ]),
+    activeBuffer: closed,
+    activeNode: closed,
+  };
+
+  state = scripts(state, { type: TAB_CLOSE, resource: closed });
+  expect(state.activeBuffer).toBe(remaining);
+  expect(state.activeNode).toBe(remaining);
+});
+
+it('BUFFER_DISCARD reverts modified buffer and clears recovery', () => {
+  const resource = '/api/v1/dust/code/a.lua';
+  const remaining = '/api/v1/dust/code/b.lua';
+  saveModifiedBuffer(resource, { value: 'dirty', name: 'a.lua' });
+  let state = scripts(undefined, { type: '@@INIT' });
+  state = {
+    ...state,
+    tabs: new List([
+      new Map({ resource, pinned: true }),
+      new Map({ resource: remaining, pinned: true }),
+    ]),
+    activeBuffer: resource,
+    activeNode: resource,
+    buffers: new Map({
+      [resource]: new Map({ value: 'dirty', modified: true }),
+      [remaining]: new Map({ value: 'ok', modified: false }),
+    }),
+  };
+
+  state = scripts(state, { type: BUFFER_DISCARD, resource });
+  expect(state.buffers.has(resource)).toBe(false);
+  expect(state.tabs.size).toBe(1);
+  expect(state.activeBuffer).toBe(remaining);
+  expect(state.activeNode).toBe(remaining);
+  expect(loadModifiedBuffer(resource)).toBeNull();
+});
+
+it('BUFFER_DISCARD removes virtual explorer nodes', () => {
+  const resource = '/api/v1/dust/code/awake/draft.lua';
+  let state = scripts(undefined, { type: '@@INIT' });
+  state = {
+    ...state,
+    rootNodes: fromJS([
+      {
+        name: 'dust',
+        url: '/api/v1/dust',
+        children: [
+          {
+            name: 'code',
+            url: '/api/v1/dust/code',
+            children: [
+              {
+                name: 'awake',
+                url: '/api/v1/dust/code/awake',
+                children: [{ name: 'draft.lua', url: resource, virtual: true }],
+              },
+            ],
+          },
+        ],
+      },
+    ]),
+    tabs: new List([new Map({ resource, pinned: false })]),
+    activeBuffer: resource,
+    buffers: new Map({
+      [resource]: new Map({ value: '-- draft', modified: true, virtual: true }),
+    }),
+  };
+
+  state = scripts(state, { type: BUFFER_DISCARD, resource });
+  expect(state.buffers.has(resource)).toBe(false);
+  expect(state.tabs.size).toBe(0);
+  const awake = state.rootNodes.getIn([0, 'children', 0, 'children', 0, 'children']);
+  expect(awake.some((n) => n.get('url') === resource)).toBe(false);
 });
 
 it('EXPLORER_EXPAND_URLS unions urls into expandedNodes in one update', () => {
@@ -643,6 +814,123 @@ it('DIRECTORY_READ_SUCCESS reattaches nested virtual nodes wiped by ancestor ref
   const awakeChildren = state.rootNodes.getIn([0, 'children', 0, 'children', 0, 'children']);
   expect(awakeChildren.some((n) => n.get('url') === `${awake}/awake.lua`)).toBe(true);
   expect(awakeChildren.some((n) => n.get('url') === resource && n.get('virtual'))).toBe(true);
+});
+
+it('PLAY_SCRIPT_SELECT keeps one designated script per project', () => {
+  let state = scripts(undefined, { type: '@@INIT' });
+  state = scripts(state, {
+    type: PLAY_SCRIPT_SELECT,
+    project: 'awake',
+    resource: '/api/v1/dust/code/awake/awake.lua',
+  });
+  expect(state.playScripts.get('awake')).toBe('/api/v1/dust/code/awake/awake.lua');
+
+  state = scripts(state, {
+    type: PLAY_SCRIPT_SELECT,
+    project: 'awake',
+    resource: '/api/v1/dust/code/awake/lib/x.lua',
+  });
+  expect(state.playScripts.get('awake')).toBe('/api/v1/dust/code/awake/lib/x.lua');
+
+  state = scripts(state, {
+    type: PLAY_SCRIPT_SELECT,
+    project: 'other',
+    resource: '/api/v1/dust/code/other/main.lua',
+  });
+  expect(state.playScripts.get('awake')).toBe('/api/v1/dust/code/awake/lib/x.lua');
+  expect(state.playScripts.get('other')).toBe('/api/v1/dust/code/other/main.lua');
+
+  state = scripts(state, {
+    type: PLAY_SCRIPT_SELECT,
+    project: 'awake',
+    resource: null,
+  });
+  expect(state.playScripts.has('awake')).toBe(false);
+  expect(state.playScripts.get('other')).toBe('/api/v1/dust/code/other/main.lua');
+});
+
+it('RESOURCE_RENAME_SUCCESS rewrites designated play scripts', () => {
+  const resource = '/api/v1/dust/code/awake/old.lua';
+  const newResource = '/api/v1/dust/code/awake/new.lua';
+
+  const initial = {
+    ...scripts(undefined, { type: '@@INIT' }),
+    activeBuffer: resource,
+    activeNode: resource,
+    rootNodes: fromJS([
+      {
+        name: 'dust',
+        url: '/api/v1/dust',
+        children: [
+          {
+            name: 'code',
+            url: '/api/v1/dust/code',
+            children: [
+              {
+                name: 'awake',
+                url: '/api/v1/dust/code/awake',
+                children: [{ name: 'old.lua', url: resource }],
+              },
+            ],
+          },
+        ],
+      },
+    ]),
+    buffers: new Map({
+      [resource]: new Map({ project: 'awake', value: 'old' }),
+    }),
+    playScripts: new Map({ awake: resource }),
+    expandedNodes: new Set(['/api/v1/dust/code/awake']),
+  };
+
+  const state = scripts(initial, {
+    type: RESOURCE_RENAME_SUCCESS,
+    resource,
+    newName: 'new.lua',
+    newResource,
+  });
+
+  expect(state.playScripts.get('awake')).toBe(newResource);
+});
+
+it('RESOURCE_DELETE_SUCCESS clears a matching designated play script', () => {
+  const resource = '/api/v1/dust/code/awake/a.lua';
+  const initial = {
+    ...scripts(undefined, { type: '@@INIT' }),
+    activeBuffer: resource,
+    rootNodes: fromJS([
+      {
+        name: 'dust',
+        url: '/api/v1/dust',
+        children: [
+          {
+            name: 'code',
+            url: '/api/v1/dust/code',
+            children: [
+              {
+                name: 'awake',
+                url: '/api/v1/dust/code/awake',
+                children: [{ name: 'a.lua', url: resource }],
+              },
+            ],
+          },
+        ],
+      },
+    ]),
+    buffers: new Map({
+      [resource]: new Map({ value: 'x', modified: false }),
+    }),
+    playScripts: new Map({
+      awake: resource,
+      other: '/api/v1/dust/code/other/main.lua',
+    }),
+    activeNode: resource,
+    expandedNodes: new Set(),
+  };
+
+  const state = scripts(initial, { type: RESOURCE_DELETE_SUCCESS, resource });
+  expect(state.playScripts.has('awake')).toBe(false);
+  expect(state.playScripts.get('other')).toBe('/api/v1/dust/code/other/main.lua');
 });
 
 it('RESOURCE_DELETE_SUCCESS clears localStorage recovery for real files', () => {
