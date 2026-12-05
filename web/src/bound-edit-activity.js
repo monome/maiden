@@ -19,6 +19,7 @@ import {
   bufferDismissStale,
   tabPin,
   tabClose,
+  tabReorder,
   bufferDiscard,
   playScriptSelect,
   saveProjectBuffers,
@@ -164,6 +165,9 @@ const mapDispatchToProps = (dispatch) => ({
         dispatchInner(pushHistory(path));
       }
     });
+  },
+  tabReorder: (fromResource, toResource, placement) => {
+    dispatch(tabReorder(fromResource, toResource, placement));
   },
   bufferDiscard: (resource) => {
     dispatch((dispatchInner, getState) => {

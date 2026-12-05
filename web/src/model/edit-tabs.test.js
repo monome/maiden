@@ -3,6 +3,7 @@ import {
   makeTab,
   openOrReplaceTab,
   pinTab,
+  reorderTab,
   closeTab,
   removeTabResource,
   rewriteTabsBelow,
@@ -98,5 +99,48 @@ describe('edit-tabs', () => {
     const next = rewriteTabsBelow(tabs, '/api/v1/dust/code/awake', '/api/v1/dust/code/dream');
     expect(next.getIn([0, 'resource'])).toBe('/api/v1/dust/code/dream/awake.lua');
     expect(next.getIn([1, 'resource'])).toBe('/api/v1/dust/code/dream/lib/x.lua');
+  });
+
+  it('reorders a tab before a target toward the start', () => {
+    const a = '/api/v1/dust/code/a.lua';
+    const b = '/api/v1/dust/code/b.lua';
+    const c = '/api/v1/dust/code/c.lua';
+    const tabs = new List([makeTab(a, true), makeTab(b, true), makeTab(c, false)]);
+    const next = reorderTab(tabs, c, a, 'before');
+    expect(next.map((tab) => tab.get('resource')).toJS()).toEqual([c, a, b]);
+    expect(next.getIn([0, 'pinned'])).toBe(false);
+  });
+
+  it('reorders a tab after a target toward the end', () => {
+    const a = '/api/v1/dust/code/a.lua';
+    const b = '/api/v1/dust/code/b.lua';
+    const c = '/api/v1/dust/code/c.lua';
+    const tabs = new List([makeTab(a, true), makeTab(b, false), makeTab(c, true)]);
+    const next = reorderTab(tabs, a, c, 'after');
+    expect(next.map((tab) => tab.get('resource')).toJS()).toEqual([b, c, a]);
+  });
+
+  it('inserts after the target when placement is after', () => {
+    const a = '/api/v1/dust/code/a.lua';
+    const b = '/api/v1/dust/code/b.lua';
+    const c = '/api/v1/dust/code/c.lua';
+    const tabs = new List([makeTab(a, true), makeTab(b, true), makeTab(c, false)]);
+    const next = reorderTab(tabs, c, a, 'after');
+    expect(next.map((tab) => tab.get('resource')).toJS()).toEqual([a, c, b]);
+  });
+
+  it('is a no-op when reorder resources match', () => {
+    const a = '/api/v1/dust/code/a.lua';
+    const tabs = new List([makeTab(a, true), makeTab('/api/v1/dust/code/b.lua', false)]);
+    expect(reorderTab(tabs, a, a, 'before')).toBe(tabs);
+  });
+
+  it('is a no-op when already on the requested side of the target', () => {
+    const a = '/api/v1/dust/code/a.lua';
+    const b = '/api/v1/dust/code/b.lua';
+    const c = '/api/v1/dust/code/c.lua';
+    const tabs = new List([makeTab(a, true), makeTab(b, true), makeTab(c, false)]);
+    expect(reorderTab(tabs, b, a, 'after')).toBe(tabs);
+    expect(reorderTab(tabs, b, c, 'before')).toBe(tabs);
   });
 });

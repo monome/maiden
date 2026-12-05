@@ -73,6 +73,7 @@
 }
 
 .editor-tab {
+  position: relative;
   display: inline-flex;
   flex: 0 0 auto;
   align-items: center;
@@ -154,6 +155,29 @@
 
 .editor-tab:hover {
   background: var(--neutral-surface-highlighted);
+}
+
+.editor-tab-dragging {
+  opacity: 0.45;
+}
+
+.editor-tab-drag-over-left::before,
+.editor-tab-drag-over-right::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--neutral-medium-default);
+  pointer-events: none;
+}
+
+.editor-tab-drag-over-left::before {
+  left: 0;
+}
+
+.editor-tab-drag-over-right::after {
+  right: 0;
 }
 
 .editor-tab:hover .editor-tab-close,

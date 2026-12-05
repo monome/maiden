@@ -5,8 +5,29 @@ import './editor-tab-bar.css';
 
 export const EDITOR_TAB_BAR_HEIGHT = 29;
 
+const TAB_DRAG_TYPE = 'application/x-maiden-tab';
+
+const dropSideFromEvent = (event) => {
+  const rect = event.currentTarget.getBoundingClientRect();
+  return event.clientX < rect.left + rect.width / 2 ? 'left' : 'right';
+};
+
 const EditorTab = (props) => {
-  const { tab, isActive, modified, onSelect, onPin, onClose } = props;
+  const {
+    tab,
+    isActive,
+    modified,
+    isDragging,
+    dragOverSide,
+    onSelect,
+    onPin,
+    onClose,
+    onDragStart,
+    onDragEnd,
+    onDragOver,
+    onDragLeave,
+    onDrop,
+  } = props;
   const resource = tab.get('resource');
   const pinned = tab.get('pinned');
   const label = resourceBasename(resource) || resource;
@@ -14,10 +35,14 @@ const EditorTab = (props) => {
   return (
     <button
       type="button"
+      draggable
       className={cx('editor-tab', {
         'editor-tab-active': isActive,
         'editor-tab-ephemeral': !pinned,
         'editor-tab-modified': modified,
+        'editor-tab-dragging': isDragging,
+        'editor-tab-drag-over-left': dragOverSide === 'left',
+        'editor-tab-drag-over-right': dragOverSide === 'right',
       })}
       onClick={() => onSelect(resource)}
       onDoubleClick={(event) => {
@@ -26,17 +51,27 @@ const EditorTab = (props) => {
           onPin(resource);
         }
       }}
+      onDragStart={(event) => onDragStart(event, resource)}
+      onDragEnd={onDragEnd}
+      onDragOver={(event) => onDragOver(event, resource)}
+      onDragLeave={(event) => onDragLeave(event, resource)}
+      onDrop={(event) => onDrop(event, resource)}
     >
       <span className="editor-tab-label">{label}</span>
       <span
         className="editor-tab-close"
         role="button"
         tabIndex={-1}
+        draggable={false}
         onClick={(event) => {
           event.stopPropagation();
           onClose(resource);
         }}
         onDoubleClick={(event) => event.stopPropagation()}
+        onDragStart={(event) => {
+          event.preventDefault();
+          event.stopPropagation();
+        }}
       >
         <svg
           className="editor-tab-close-icon"
@@ -80,9 +115,13 @@ class EditorTabBar extends Component {
       thumbWidth: 0,
       thumbLeft: 0,
       railVisible: false,
+      draggingResource: undefined,
+      dragOverResource: undefined,
+      dragOverSide: undefined,
     };
     this.viewportRef = React.createRef();
     this.rowRef = React.createRef();
+    this.dragMoved = false;
   }
 
   componentDidMount() {
@@ -257,9 +296,82 @@ class EditorTabBar extends Component {
     window.addEventListener('pointercancel', onUp, true);
   };
 
+  handleTabSelect = (resource) => {
+    // Browsers fire a click on the drag source after a successful drag.
+    if (this.dragMoved) {
+      return;
+    }
+    if (this.props.onSelect) {
+      this.props.onSelect(resource);
+    }
+  };
+
+  handleTabDragStart = (event, resource) => {
+    this.dragMoved = true;
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData(TAB_DRAG_TYPE, resource);
+    event.dataTransfer.setData('text/plain', resource);
+    this.setState({ draggingResource: resource });
+  };
+
+  handleTabDragEnd = () => {
+    this.setState({
+      draggingResource: undefined,
+      dragOverResource: undefined,
+      dragOverSide: undefined,
+    });
+    window.setTimeout(() => {
+      this.dragMoved = false;
+    }, 0);
+  };
+
+  handleTabDragOver = (event, resource) => {
+    if (![...event.dataTransfer.types].includes(TAB_DRAG_TYPE)) {
+      return;
+    }
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'move';
+    const side = dropSideFromEvent(event);
+    if (this.state.dragOverResource !== resource || this.state.dragOverSide !== side) {
+      this.setState({ dragOverResource: resource, dragOverSide: side });
+    }
+  };
+
+  handleTabDragLeave = (event, resource) => {
+    if (event.currentTarget.contains(event.relatedTarget)) {
+      return;
+    }
+    if (this.state.dragOverResource === resource) {
+      this.setState({ dragOverResource: undefined, dragOverSide: undefined });
+    }
+  };
+
+  handleTabDrop = (event, toResource) => {
+    event.preventDefault();
+    const fromResource =
+      event.dataTransfer.getData(TAB_DRAG_TYPE) || event.dataTransfer.getData('text/plain');
+    const side = dropSideFromEvent(event);
+    this.setState({
+      draggingResource: undefined,
+      dragOverResource: undefined,
+      dragOverSide: undefined,
+    });
+    if (fromResource && this.props.onReorder) {
+      this.props.onReorder(fromResource, toResource, side === 'right' ? 'after' : 'before');
+    }
+  };
+
   render() {
-    const { tabs, activeBuffer, buffers, project, onSelect, onPin, onClose } = this.props;
-    const { scrollable, thumbWidth, thumbLeft, railVisible } = this.state;
+    const { tabs, activeBuffer, buffers, project, onPin, onClose } = this.props;
+    const {
+      scrollable,
+      thumbWidth,
+      thumbLeft,
+      railVisible,
+      draggingResource,
+      dragOverResource,
+      dragOverSide,
+    } = this.state;
 
     return (
       <div className="editor-tab-bar">
@@ -277,15 +389,26 @@ class EditorTabBar extends Component {
               {(tabs || []).map((tab) => {
                 const resource = tab.get('resource');
                 const buffer = buffers && buffers.get(resource);
+                const showDropSide =
+                  resource === dragOverResource && resource !== draggingResource
+                    ? dragOverSide
+                    : undefined;
                 return (
                   <EditorTab
                     key={resource}
                     tab={tab}
                     isActive={resource === activeBuffer}
                     modified={Boolean(buffer && buffer.get('modified'))}
-                    onSelect={onSelect}
+                    isDragging={resource === draggingResource}
+                    dragOverSide={showDropSide}
+                    onSelect={this.handleTabSelect}
                     onPin={onPin}
                     onClose={onClose}
+                    onDragStart={this.handleTabDragStart}
+                    onDragEnd={this.handleTabDragEnd}
+                    onDragOver={this.handleTabDragOver}
+                    onDragLeave={this.handleTabDragLeave}
+                    onDrop={this.handleTabDrop}
                   />
                 );
               })}
