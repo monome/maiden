@@ -515,8 +515,12 @@ class EditActivity extends Component {
     const enabledTools = tools.map((t) => {
       if (t.name === 'play') {
         const playName = playResource ? resourceBasename(playResource) : null;
+        const hasDesignatedPlay = Boolean(
+          activeProject && this.props.playScripts && this.props.playScripts.get(activeProject),
+        );
         return {
           ...t,
+          icon: hasDesignatedPlay ? ICONS.play3Designated : ICONS.play3,
           disabled: !playResource,
           tooltipMessage: playName
             ? `run ${playName} (${OS.metaKey()}P)`
