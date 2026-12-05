@@ -1,6 +1,11 @@
 /* Add switchable theme vars for light/dark mode */
 :root {
   --neutral-background-default: #f4f4f4;
+  --explorer-active-buffer-background: color-mix(
+    in srgb,
+    var(--neutral-background-default) 92%,
+    black
+  );
   --neutral-surface-default: #f7f7f7;
   --neutral-surface-highlighted: #f0f0f0;
   --neutral-surface-selected: #89b5f14f;
@@ -34,6 +39,11 @@
 
 :root[data-theme='dark'] {
   --neutral-background-default: #1d1f21;
+  --explorer-active-buffer-background: color-mix(
+    in srgb,
+    var(--neutral-background-default) 92%,
+    white
+  );
   --neutral-surface-default: #25282c;
   --neutral-surface-highlighted: #1f2123;
   --neutral-surface-selected: #4b4231;

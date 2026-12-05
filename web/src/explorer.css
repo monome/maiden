@@ -184,8 +184,7 @@
 }
 
 .active-buffer {
-  color: var(--neutral-medium-selected);
-  background-color: var(--neutral-surface-selected);
+  background-color: var(--explorer-active-buffer-background);
 }
 
 .active-selection {
