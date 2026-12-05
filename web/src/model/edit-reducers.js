@@ -62,6 +62,8 @@ import {
   rewriteResourceBelow,
   resourceIsBelow,
   resourceBasename,
+  rewritePlayScriptsOnRename,
+  rewritePlayScriptsOnDelete,
 } from './buffer-project';
 import {
   saveModifiedBuffer,
@@ -292,6 +294,7 @@ const handleResourceDeleteSuccess = (action, state) => {
     tabs: closed.tabs,
     activeBuffer: closed.activeBuffer,
     buffers: state.buffers.delete(action.resource),
+    playScripts: rewritePlayScriptsOnDelete(state.playScripts, action.resource),
   };
 };
 
@@ -385,6 +388,7 @@ const handleResourceRenameSuccess = (action, state) => {
     buffers,
     expandedNodes,
     activeNode: newResource,
+    playScripts: rewritePlayScriptsOnRename(state.playScripts, action.resource, newResource),
   };
 };
 

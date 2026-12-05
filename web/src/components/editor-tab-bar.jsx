@@ -1,5 +1,4 @@
 import React, { Component } from 'react';
-import { createPortal } from 'react-dom';
 import cx from 'classname';
 import { resourceBasename } from '../model/buffer-project';
 import './editor-tab-bar.css';
@@ -59,152 +58,19 @@ const EditorTab = (props) => {
   );
 };
 
-class ProjectBadge extends Component {
-  constructor(props) {
-    super(props);
-    this.state = { open: false, menuStyle: null };
-    this.rootRef = React.createRef();
-    this.buttonRef = React.createRef();
-    this.menuRef = React.createRef();
+const ProjectBadge = ({ project }) => {
+  if (!project) {
+    return <div className="editor-tab-bar-badge" />;
   }
 
-  componentDidMount() {
-    document.addEventListener('mousedown', this.handleDocumentMouseDown, true);
-    window.addEventListener('resize', this.handleViewportChange);
-    window.addEventListener('scroll', this.handleViewportChange, true);
-  }
-
-  componentDidUpdate(prevProps, prevState) {
-    if (this.state.open && (!prevState.open || prevProps.scripts !== this.props.scripts)) {
-      this.updateMenuPosition();
-    }
-  }
-
-  componentWillUnmount() {
-    document.removeEventListener('mousedown', this.handleDocumentMouseDown, true);
-    window.removeEventListener('resize', this.handleViewportChange);
-    window.removeEventListener('scroll', this.handleViewportChange, true);
-  }
-
-  handleDocumentMouseDown = (event) => {
-    if (!this.state.open) {
-      return;
-    }
-    const root = this.rootRef.current;
-    const menu = this.menuRef.current;
-    const insideRoot = root && root.contains(event.target);
-    const insideMenu = menu && menu.contains(event.target);
-    if (!insideRoot && !insideMenu) {
-      this.setState({ open: false, menuStyle: null });
-    }
-  };
-
-  handleViewportChange = () => {
-    if (this.state.open) {
-      this.updateMenuPosition();
-    }
-  };
-
-  updateMenuPosition = () => {
-    const button = this.buttonRef.current;
-    if (!button) {
-      return;
-    }
-    const rect = button.getBoundingClientRect();
-    const menuStyle = {
-      top: rect.bottom + 4,
-      right: Math.max(8, window.innerWidth - rect.right),
-    };
-    const prev = this.state.menuStyle;
-    if (!prev || prev.top !== menuStyle.top || prev.right !== menuStyle.right) {
-      this.setState({ menuStyle });
-    }
-  };
-
-  toggleMenu = () => {
-    if (!this.props.hasMenu) {
-      return;
-    }
-    this.setState((state) => {
-      if (state.open) {
-        return { open: false, menuStyle: null };
-      }
-      return { open: true };
-    });
-  };
-
-  selectScript = (resource) => {
-    this.setState({ open: false, menuStyle: null });
-    if (this.props.onSelectPlayScript) {
-      this.props.onSelectPlayScript(resource);
-    }
-  };
-
-  render() {
-    const { project, scripts, selectedResource, hasMenu } = this.props;
-    if (!project) {
-      return <div className="editor-tab-bar-badge" />;
-    }
-
-    const menu =
-      hasMenu && this.state.open
-        ? createPortal(
-            <ul
-              className="editor-project-badge-menu"
-              ref={this.menuRef}
-              style={this.state.menuStyle || { visibility: 'hidden' }}
-            >
-              {scripts.map((script) => (
-                <li key={script.resource}>
-                  <button
-                    type="button"
-                    className="editor-project-badge-menu-item"
-                    onClick={() => this.selectScript(script.resource)}
-                  >
-                    <span className="editor-project-badge-menu-check">
-                      {script.resource === selectedResource ? '✓' : ''}
-                    </span>
-                    <span>{script.name}</span>
-                  </button>
-                </li>
-              ))}
-            </ul>,
-            document.body,
-          )
-        : null;
-
-    return (
-      <div className="editor-tab-bar-badge" ref={this.rootRef}>
-        <button
-          type="button"
-          className={cx('editor-project-badge', { 'has-menu': hasMenu })}
-          onClick={this.toggleMenu}
-          ref={this.buttonRef}
-        >
-          <span className="editor-project-badge-name">{project}</span>
-          {hasMenu ? (
-            <span className="editor-project-badge-caret" aria-hidden="true">
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                width="10"
-                height="10"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <path d="m6 9 6 6 6-6" />
-              </svg>
-            </span>
-          ) : null}
-        </button>
-        {menu}
-      </div>
-    );
-  }
-}
+  return (
+    <div className="editor-tab-bar-badge">
+      <span className="editor-project-badge">
+        <span className="editor-project-badge-name">{project}</span>
+      </span>
+    </div>
+  );
+};
 
 class EditorTabBar extends Component {
   constructor(props) {
@@ -392,20 +258,8 @@ class EditorTabBar extends Component {
   };
 
   render() {
-    const {
-      tabs,
-      activeBuffer,
-      buffers,
-      project,
-      scripts,
-      selectedPlayResource,
-      onSelect,
-      onPin,
-      onClose,
-      onSelectPlayScript,
-    } = this.props;
+    const { tabs, activeBuffer, buffers, project, onSelect, onPin, onClose } = this.props;
     const { scrollable, thumbWidth, thumbLeft, railVisible } = this.state;
-    const hasMenu = Boolean(scripts && scripts.length > 1);
 
     return (
       <div className="editor-tab-bar">
@@ -450,13 +304,7 @@ class EditorTabBar extends Component {
             </div>
           ) : null}
         </div>
-        <ProjectBadge
-          project={project}
-          scripts={scripts || []}
-          selectedResource={selectedPlayResource}
-          hasMenu={hasMenu}
-          onSelectPlayScript={onSelectPlayScript}
-        />
+        <ProjectBadge project={project} />
       </div>
     );
   }

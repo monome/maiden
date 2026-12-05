@@ -15,6 +15,7 @@ import {
   TAB_CLOSE,
   BUFFER_DISCARD,
   SCRIPT_NEW,
+  PLAY_SCRIPT_SELECT,
   RESOURCE_RENAME_SUCCESS,
   RESOURCE_DELETE_SUCCESS,
   DIRECTORY_READ_SUCCESS,
@@ -813,6 +814,123 @@ it('DIRECTORY_READ_SUCCESS reattaches nested virtual nodes wiped by ancestor ref
   const awakeChildren = state.rootNodes.getIn([0, 'children', 0, 'children', 0, 'children']);
   expect(awakeChildren.some((n) => n.get('url') === `${awake}/awake.lua`)).toBe(true);
   expect(awakeChildren.some((n) => n.get('url') === resource && n.get('virtual'))).toBe(true);
+});
+
+it('PLAY_SCRIPT_SELECT keeps one designated script per project', () => {
+  let state = scripts(undefined, { type: '@@INIT' });
+  state = scripts(state, {
+    type: PLAY_SCRIPT_SELECT,
+    project: 'awake',
+    resource: '/api/v1/dust/code/awake/awake.lua',
+  });
+  expect(state.playScripts.get('awake')).toBe('/api/v1/dust/code/awake/awake.lua');
+
+  state = scripts(state, {
+    type: PLAY_SCRIPT_SELECT,
+    project: 'awake',
+    resource: '/api/v1/dust/code/awake/lib/x.lua',
+  });
+  expect(state.playScripts.get('awake')).toBe('/api/v1/dust/code/awake/lib/x.lua');
+
+  state = scripts(state, {
+    type: PLAY_SCRIPT_SELECT,
+    project: 'other',
+    resource: '/api/v1/dust/code/other/main.lua',
+  });
+  expect(state.playScripts.get('awake')).toBe('/api/v1/dust/code/awake/lib/x.lua');
+  expect(state.playScripts.get('other')).toBe('/api/v1/dust/code/other/main.lua');
+
+  state = scripts(state, {
+    type: PLAY_SCRIPT_SELECT,
+    project: 'awake',
+    resource: null,
+  });
+  expect(state.playScripts.has('awake')).toBe(false);
+  expect(state.playScripts.get('other')).toBe('/api/v1/dust/code/other/main.lua');
+});
+
+it('RESOURCE_RENAME_SUCCESS rewrites designated play scripts', () => {
+  const resource = '/api/v1/dust/code/awake/old.lua';
+  const newResource = '/api/v1/dust/code/awake/new.lua';
+
+  const initial = {
+    ...scripts(undefined, { type: '@@INIT' }),
+    activeBuffer: resource,
+    activeNode: resource,
+    rootNodes: fromJS([
+      {
+        name: 'dust',
+        url: '/api/v1/dust',
+        children: [
+          {
+            name: 'code',
+            url: '/api/v1/dust/code',
+            children: [
+              {
+                name: 'awake',
+                url: '/api/v1/dust/code/awake',
+                children: [{ name: 'old.lua', url: resource }],
+              },
+            ],
+          },
+        ],
+      },
+    ]),
+    buffers: new Map({
+      [resource]: new Map({ project: 'awake', value: 'old' }),
+    }),
+    playScripts: new Map({ awake: resource }),
+    expandedNodes: new Set(['/api/v1/dust/code/awake']),
+  };
+
+  const state = scripts(initial, {
+    type: RESOURCE_RENAME_SUCCESS,
+    resource,
+    newName: 'new.lua',
+    newResource,
+  });
+
+  expect(state.playScripts.get('awake')).toBe(newResource);
+});
+
+it('RESOURCE_DELETE_SUCCESS clears a matching designated play script', () => {
+  const resource = '/api/v1/dust/code/awake/a.lua';
+  const initial = {
+    ...scripts(undefined, { type: '@@INIT' }),
+    activeBuffer: resource,
+    rootNodes: fromJS([
+      {
+        name: 'dust',
+        url: '/api/v1/dust',
+        children: [
+          {
+            name: 'code',
+            url: '/api/v1/dust/code',
+            children: [
+              {
+                name: 'awake',
+                url: '/api/v1/dust/code/awake',
+                children: [{ name: 'a.lua', url: resource }],
+              },
+            ],
+          },
+        ],
+      },
+    ]),
+    buffers: new Map({
+      [resource]: new Map({ value: 'x', modified: false }),
+    }),
+    playScripts: new Map({
+      awake: resource,
+      other: '/api/v1/dust/code/other/main.lua',
+    }),
+    activeNode: resource,
+    expandedNodes: new Set(),
+  };
+
+  const state = scripts(initial, { type: RESOURCE_DELETE_SUCCESS, resource });
+  expect(state.playScripts.has('awake')).toBe(false);
+  expect(state.playScripts.get('other')).toBe('/api/v1/dust/code/other/main.lua');
 });
 
 it('RESOURCE_DELETE_SUCCESS clears localStorage recovery for real files', () => {
