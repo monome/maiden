@@ -51,6 +51,28 @@ export const pinTab = (tabs, resource) => {
   return current.setIn([index, 'pinned'], true);
 };
 
+// Move fromResource before or after toResource.
+export const reorderTab = (tabs, fromResource, toResource, placement = 'before') => {
+  const current = tabs || new List();
+  if (!fromResource || !toResource || fromResource === toResource) {
+    return current;
+  }
+  const from = tabIndexForResource(current, fromResource);
+  const to = tabIndexForResource(current, toResource);
+  if (from < 0 || to < 0) {
+    return current;
+  }
+  let insertAt = placement === 'after' ? to + 1 : to;
+  if (from < insertAt) {
+    insertAt -= 1;
+  }
+  if (insertAt === from) {
+    return current;
+  }
+  const tab = current.get(from);
+  return current.delete(from).splice(insertAt, 0, tab);
+};
+
 export const closeTab = (tabs, resource, activeBuffer) => {
   const current = tabs || new List();
   const index = tabIndexForResource(current, resource);

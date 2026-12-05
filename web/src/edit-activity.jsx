@@ -219,6 +219,12 @@ class EditActivity extends Component {
     this.props.tabPin(resource);
   };
 
+  handleTabReorder = (fromResource, toResource, placement) => {
+    if (this.props.tabReorder) {
+      this.props.tabReorder(fromResource, toResource, placement);
+    }
+  };
+
   handleTabClose = (resource) => {
     const buffer = this.props.buffers.get(resource);
     if (!buffer || !buffer.get('modified')) {
@@ -559,6 +565,7 @@ class EditActivity extends Component {
         onSelect={this.handleTabSelect}
         onPin={this.handleTabPin}
         onClose={this.handleTabClose}
+        onReorder={this.handleTabReorder}
       />
     );
 

@@ -31,6 +31,7 @@ import {
   BUFFER_CLEAR_STALE,
   TAB_PIN,
   TAB_CLOSE,
+  TAB_REORDER,
   BUFFER_DISCARD,
   PLAY_SCRIPT_SELECT,
   SCRIPT_NEW,
@@ -48,6 +49,7 @@ import {
 import {
   openOrReplaceTab,
   pinTab,
+  reorderTab,
   closeTab,
   removeTabResource,
   rewriteTabsBelow,
@@ -599,6 +601,17 @@ const edit = (state = initialEditState, action) => {
       return {
         ...state,
         tabs: pinTab(state.tabs, action.resource),
+      };
+
+    case TAB_REORDER:
+      return {
+        ...state,
+        tabs: reorderTab(
+          state.tabs,
+          action.fromResource,
+          action.toResource,
+          action.placement || 'before',
+        ),
       };
 
     case TAB_CLOSE: {
