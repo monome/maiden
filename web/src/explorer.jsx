@@ -28,7 +28,7 @@ const TreeHeader = (props) => {
     'noselect',
     { dirty: node.modified },
     { 'active-buffer': node.activeBuffer },
-    { 'active-selection': node.activeNode && !node.activeBuffer },
+    { 'active-selection': node.activeNode },
   );
 
   const project = node.designatable ? projectForResource(node.url) : null;
@@ -154,7 +154,6 @@ class Section extends Component {
     super(props);
     this.state = {
       showTools: false,
-      selectedNode: undefined, // TODO: get rid of this
       dragging: false,
       dragOver: false,
       resizing: false,
@@ -230,6 +229,7 @@ class Section extends Component {
   };
 
   onToggle = (node, toggled) => {
+    this.props.explorerActiveNode(node);
     if (node.children) {
       this.props.explorerToggleNode(node, toggled);
       if (toggled && node.children.length === 0) {
@@ -238,8 +238,6 @@ class Section extends Component {
     } else {
       this.props.bufferSelect(node.url);
     }
-    this.props.explorerActiveNode(node);
-    this.setState({ selectedNode: node });
   };
 
   onDoubleClick = (node) => {
@@ -848,6 +846,7 @@ class Explorer extends Component {
   };
 
   onLooseToggle = (node, toggled) => {
+    this.props.explorerActiveNode(node);
     if (node.children) {
       this.props.explorerToggleNode(node, toggled);
       if (toggled && node.children.length === 0) {
@@ -856,7 +855,6 @@ class Explorer extends Component {
     } else {
       this.props.bufferSelect(node.url);
     }
-    this.props.explorerActiveNode(node);
   };
 
   onLooseDoubleClick = (node) => {
