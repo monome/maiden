@@ -318,6 +318,11 @@ const handleScriptDuplicate = (action, state) => {
   }
 
   const sourceBuffer = state.buffers.get(action.resource);
+  if (!sourceBuffer) {
+    console.log('cannot duplicate, buffer not loaded:', action.resource);
+    return state;
+  }
+
   const newAction = scriptNew(action.resource, sourceBuffer.get('value'), sourceNode.get('name'));
 
   return handleScriptNew(newAction, state);

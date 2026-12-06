@@ -72,7 +72,9 @@ class Container extends Component {
       onDragOver,
       onDragLeave,
       onDrop,
+      onContextMenu,
       dragOver,
+      contextMenuTarget,
     } = this.props;
     const ToggleDecorator = decorators.Toggle;
     const HeaderDecorator = decorators.Header;
@@ -84,9 +86,13 @@ class Container extends Component {
 
     return (
       <div
-        className={cx('explorer-tree-row', { 'dust-drag-over': dragOver })}
+        className={cx('explorer-tree-row', {
+          'dust-drag-over': dragOver,
+          'context-menu-target': contextMenuTarget,
+        })}
         onClick={onClick}
         onDoubleClick={onDoubleClick}
+        onContextMenu={onContextMenu}
         style={rowStyle}
         role="presentation"
         draggable={Boolean(draggable)}
@@ -183,6 +189,13 @@ class TreeNode extends Component {
     }
   };
 
+  onContextMenu = (event) => {
+    const { node, onNodeContextMenu } = this.props;
+    if (onNodeContextMenu) {
+      onNodeContextMenu(event, node);
+    }
+  };
+
   render() {
     const {
       node,
@@ -192,6 +205,7 @@ class TreeNode extends Component {
       onDoubleClick,
       canDragNode,
       dragOverUrl,
+      contextMenuUrl,
     } = this.props;
     const nodeDecorators = { ...propsDecorators, ...(node.decorators || {}) };
     const terminal = !node.children;
@@ -206,6 +220,7 @@ class TreeNode extends Component {
           node={node}
           onClick={this.onClick}
           onDoubleClick={this.onDoubleClick}
+          onContextMenu={this.onContextMenu}
           style={headerStyle}
           terminal={terminal}
           draggable={draggable}
@@ -215,6 +230,7 @@ class TreeNode extends Component {
           onDragLeave={this.onDragLeave}
           onDrop={this.onDrop}
           dragOver={Boolean(dragOverUrl && dragOverUrl === node.url)}
+          contextMenuTarget={Boolean(contextMenuUrl && contextMenuUrl === node.url)}
         />
         {node.toggled ? this.renderChildren(nodeDecorators, onToggle, onDoubleClick) : null}
       </li>
@@ -231,8 +247,10 @@ class TreeNode extends Component {
       onNodeDragOver,
       onNodeDragLeave,
       onNodeDrop,
+      onNodeContextMenu,
       canDragNode,
       dragOverUrl,
+      contextMenuUrl,
     } = this.props;
     const LoadingDecorator = nodeDecorators.Loading;
 
@@ -265,8 +283,10 @@ class TreeNode extends Component {
             onNodeDragOver={onNodeDragOver}
             onNodeDragLeave={onNodeDragLeave}
             onNodeDrop={onNodeDrop}
+            onNodeContextMenu={onNodeContextMenu}
             canDragNode={canDragNode}
             dragOverUrl={dragOverUrl}
+            contextMenuUrl={contextMenuUrl}
             style={style}
           />
         ))}
@@ -288,8 +308,10 @@ class Tree extends Component {
       onNodeDragOver,
       onNodeDragLeave,
       onNodeDrop,
+      onNodeContextMenu,
       canDragNode,
       dragOverUrl,
+      contextMenuUrl,
     } = this.props;
     const data = Array.isArray(propsData) ? propsData : [propsData];
     const treeDecorators = propsDecorators || decorators;
@@ -308,8 +330,10 @@ class Tree extends Component {
             onNodeDragOver={onNodeDragOver}
             onNodeDragLeave={onNodeDragLeave}
             onNodeDrop={onNodeDrop}
+            onNodeContextMenu={onNodeContextMenu}
             canDragNode={canDragNode}
             dragOverUrl={dragOverUrl}
+            contextMenuUrl={contextMenuUrl}
             style={style.tree.node}
           />
         ))}

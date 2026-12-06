@@ -100,6 +100,27 @@ const findNodeByUrl = (nodes, url) => {
   return null;
 };
 
+// Toolbar passes Immutable Maps; the context menu passes plain tree nodes.
+const selectionFields = (selection) => {
+  if (!selection) {
+    return null;
+  }
+  if (typeof selection.get === 'function') {
+    return {
+      url: selection.get('url'),
+      name: selection.get('name'),
+      virtual: Boolean(selection.get('virtual')),
+      isDirectory: selection.has('children'),
+    };
+  }
+  return {
+    url: selection.url,
+    name: selection.name,
+    virtual: Boolean(selection.virtual),
+    isDirectory: selection.children !== undefined,
+  };
+};
+
 const TreeHeader = (props) => {
   const { node, onToggleDesignated } = props;
   const className = cx(
@@ -681,7 +702,8 @@ class Section extends Component {
   };
 
   handleRemove = (selection) => {
-    if (selection === undefined) {
+    const fields = selectionFields(selection);
+    if (!fields || !fields.url) {
       console.log('handleRemove: selection undefined?');
       return;
     }
@@ -689,15 +711,14 @@ class Section extends Component {
     const removeModalCompletion = (choice) => {
       console.log('remove:', choice);
       if (choice === 'ok') {
-        this.props.resourceDelete(selection.get('url'));
+        this.props.resourceDelete(fields.url);
       }
       this.props.hideModal();
     };
 
-    const scriptName = selection.get('name');
     const content = (
       <ModalContent
-        message={`Delete "${scriptName}"?`}
+        message={`Delete "${fields.name}"?`}
         supporting="This operation cannot be undone."
         buttonAction={removeModalCompletion}
       />
@@ -707,7 +728,8 @@ class Section extends Component {
   };
 
   handleRename = (selection) => {
-    if (selection === undefined) {
+    const fields = selectionFields(selection);
+    if (!fields || !fields.url) {
       console.log('handleRename: selection undefined?');
       return;
     }
@@ -715,19 +737,17 @@ class Section extends Component {
     const complete = (choice, name) => {
       console.log('rename:', choice, name);
       if (name && choice === 'ok') {
-        this.props.resourceRename(selection.get('url'), name, selection.get('virtual') || false);
+        this.props.resourceRename(fields.url, name, fields.virtual);
       }
       this.props.hideModal();
     };
 
-    const initialName = selection.get('name');
-    const selectedResource = selection.get('url');
     const content = (
       <ModalGetName
         message="Rename"
         buttonAction={complete}
-        selectedResource={selectedResource}
-        initialName={initialName}
+        selectedResource={fields.url}
+        initialName={fields.name}
       />
     );
 
@@ -738,9 +758,13 @@ class Section extends Component {
     // if no selected node, validate/create against section directory names
     // if selected node is file, validate/create against siblings name
     // if selected node is dir, validate/create against *children* of dir
+    const fields = selectionFields(selectedNode);
+    if (!fields || !fields.url) {
+      return;
+    }
     const category = this.getCategory();
-    const selectedResource = selectedNode.url;
-    const selectionIsDir = 'children' in selectedNode;
+    const selectedResource = fields.url;
+    const selectionIsDir = fields.isDirectory;
 
     const complete = (choice, name) => {
       console.log('new folder:', choice, name);
@@ -755,7 +779,7 @@ class Section extends Component {
 
     let message = 'New Folder';
     if (selectionIsDir) {
-      message += ` (${selectedNode.name})`;
+      message += ` (${fields.name})`;
     }
 
     const content = (
@@ -768,6 +792,12 @@ class Section extends Component {
     );
 
     this.props.showModal(content);
+  };
+
+  onNodeContextMenu = (event, node) => {
+    if (this.props.onNodeContextMenu) {
+      this.props.onNodeContextMenu(event, node);
+    }
   };
 
   getCategory() {
@@ -805,7 +835,9 @@ class Section extends Component {
         onNodeDragOver={this.onNodeDragOver}
         onNodeDragLeave={this.onNodeDragLeave}
         onNodeDrop={this.onNodeDrop}
+        onNodeContextMenu={this.onNodeContextMenu}
         dragOverUrl={this.props.dustDragOverUrl}
+        contextMenuUrl={this.props.contextMenuUrl}
       />
     ) : null;
 
@@ -940,6 +972,8 @@ const sectionSharedProps = (props, sectionUrls, lockHeights, dustHandlers) => ({
   onDustDragOverDestination: dustHandlers.onDustDragOverDestination,
   onDustDragLeave: dustHandlers.onDustDragLeave,
   onDustDrop: dustHandlers.onDustDrop,
+  onNodeContextMenu: dustHandlers.onNodeContextMenu,
+  contextMenuUrl: dustHandlers.contextMenuUrl,
 });
 
 class Explorer extends Component {
@@ -951,8 +985,222 @@ class Explorer extends Component {
     this.explorerDecorators = createExplorerDecorators(() => this.onToggleDesignated);
     this.state = {
       dustDragOverUrl: null,
+      contextMenu: null,
     };
   }
+
+  componentWillUnmount() {
+    this.endContextMenuListeners();
+  }
+
+  endContextMenuListeners = () => {
+    if (this.contextMenuPointerDown) {
+      window.removeEventListener('pointerdown', this.contextMenuPointerDown, true);
+      this.contextMenuPointerDown = null;
+    }
+    if (this.contextMenuKeyDown) {
+      window.removeEventListener('keydown', this.contextMenuKeyDown, true);
+      this.contextMenuKeyDown = null;
+    }
+    if (this.contextMenuScroll) {
+      window.removeEventListener('scroll', this.contextMenuScroll, true);
+      this.contextMenuScroll = null;
+    }
+  };
+
+  closeContextMenu = () => {
+    this.endContextMenuListeners();
+    if (this.state.contextMenu) {
+      this.setState({ contextMenu: null });
+    }
+  };
+
+  openContextMenu = (event, node) => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (!node || !node.url) {
+      return;
+    }
+    this.endContextMenuListeners();
+    this.setState({
+      contextMenu: {
+        node,
+        x: event.clientX,
+        y: event.clientY,
+      },
+    });
+
+    this.contextMenuPointerDown = (ev) => {
+      if (this.contextMenuEl && this.contextMenuEl.contains(ev.target)) {
+        return;
+      }
+      this.closeContextMenu();
+    };
+    this.contextMenuKeyDown = (ev) => {
+      if (ev.key === 'Escape') {
+        this.closeContextMenu();
+      }
+    };
+    this.contextMenuScroll = () => {
+      this.closeContextMenu();
+    };
+    window.addEventListener('pointerdown', this.contextMenuPointerDown, true);
+    window.addEventListener('keydown', this.contextMenuKeyDown, true);
+    window.addEventListener('scroll', this.contextMenuScroll, true);
+  };
+
+  handleContextRename = (selection) => {
+    const fields = selectionFields(selection);
+    if (!fields || !fields.url) {
+      return;
+    }
+    const complete = (choice, name) => {
+      if (name && choice === 'ok') {
+        this.props.resourceRename(fields.url, name, fields.virtual);
+      }
+      this.props.hideModal();
+    };
+    this.props.showModal(
+      <ModalGetName
+        message="Rename"
+        buttonAction={complete}
+        selectedResource={fields.url}
+        initialName={fields.name}
+      />,
+    );
+  };
+
+  handleContextRemove = (selection) => {
+    const fields = selectionFields(selection);
+    if (!fields || !fields.url) {
+      return;
+    }
+    const removeModalCompletion = (choice) => {
+      if (choice === 'ok') {
+        this.props.resourceDelete(fields.url);
+      }
+      this.props.hideModal();
+    };
+    this.props.showModal(
+      <ModalContent
+        message={`Delete "${fields.name}"?`}
+        supporting="This operation cannot be undone."
+        buttonAction={removeModalCompletion}
+      />,
+    );
+  };
+
+  handleContextNewFolder = (selectedNode) => {
+    const fields = selectionFields(selectedNode);
+    if (!fields || !fields.url) {
+      return;
+    }
+    const category = USER_DATA_PATH;
+    const complete = (choice, name) => {
+      if (name && choice === 'ok') {
+        const newResource = fields.isDirectory
+          ? api.childResourceForName(name, fields.url)
+          : api.siblingResourceForName(name, fields.url, category);
+        this.props.directoryCreate(newResource, name, category);
+      }
+      this.props.hideModal();
+    };
+    let message = 'New Folder';
+    if (fields.isDirectory) {
+      message += ` (${fields.name})`;
+    }
+    this.props.showModal(
+      <ModalGetName
+        message={message}
+        buttonAction={complete}
+        selectedResource={fields.url}
+        category={category}
+      />,
+    );
+  };
+
+  onContextMenuAction = (action) => {
+    const menu = this.state.contextMenu;
+    this.closeContextMenu();
+    if (!menu || !menu.node) {
+      return;
+    }
+    const { node } = menu;
+    const fields = selectionFields(node);
+    const protectedNode = fields && isProtectedResource(fields.url);
+
+    switch (action) {
+      case 'rename':
+        if (!protectedNode) {
+          this.handleContextRename(node);
+        }
+        break;
+      case 'duplicate':
+        if (!protectedNode && fields && !fields.isDirectory && this.props.scriptDuplicate) {
+          this.props.scriptDuplicate(fields.url);
+        }
+        break;
+      case 'delete':
+        if (!protectedNode) {
+          this.handleContextRemove(node);
+        }
+        break;
+      case 'new-folder':
+        this.handleContextNewFolder(node);
+        break;
+      default:
+        break;
+    }
+  };
+
+  renderContextMenu = () => {
+    const menu = this.state.contextMenu;
+    if (!menu || !menu.node) {
+      return null;
+    }
+    const fields = selectionFields(menu.node);
+    const protectedNode = Boolean(fields && isProtectedResource(fields.url));
+    const isDirectory = Boolean(fields && fields.isDirectory);
+    const items = [
+      { id: 'rename', label: 'rename...', disabled: protectedNode },
+      { id: 'duplicate', label: 'duplicate', disabled: protectedNode || isDirectory },
+      { id: 'delete', label: 'delete...', disabled: protectedNode },
+      { id: 'sep', separator: true },
+      { id: 'new-folder', label: 'new folder...' },
+    ];
+
+    return (
+      <ul
+        className="explorer-context-menu"
+        style={{ left: menu.x, top: menu.y }}
+        role="menu"
+        ref={(el) => {
+          this.contextMenuEl = el;
+        }}
+      >
+        {items.map((item) => {
+          if (item.separator) {
+            return (
+              <li key={item.id} className="explorer-context-menu-separator" role="separator" />
+            );
+          }
+          return (
+            <li key={item.id} role="none">
+              <button
+                type="button"
+                className="explorer-context-menu-item"
+                role="menuitem"
+                disabled={item.disabled}
+                onClick={() => this.onContextMenuAction(item.id)}
+              >
+                {item.label}
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    );
+  };
 
   onToggleDesignated = (node) => {
     if (!this.props.playScriptSelect || !node || !node.url) {
@@ -1357,6 +1605,10 @@ class Explorer extends Component {
       (n) => !(this.props.collapsedCategories && this.props.collapsedCategories.has(n.url)),
     ).length;
     const lockHeights = expandedCount >= 2;
+    const contextMenuUrl =
+      this.state.contextMenu && this.state.contextMenu.node
+        ? this.state.contextMenu.node.url
+        : null;
     const dustHandlers = {
       dustDragOverUrl: this.state.dustDragOverUrl,
       onDustDragStart: this.onDustDragStart,
@@ -1367,6 +1619,8 @@ class Explorer extends Component {
       onDustDragOverDestination: this.onDustDragOverDestination,
       onDustDragLeave: this.onDustDragLeave,
       onDustDrop: this.onDustDrop,
+      onNodeContextMenu: this.openContextMenu,
+      contextMenuUrl,
     };
     const shared = sectionSharedProps(this.props, sectionUrls, lockHeights, dustHandlers);
 
@@ -1406,7 +1660,9 @@ class Explorer extends Component {
               onNodeDragOver={this.onDustNodeDragOver}
               onNodeDragLeave={this.onDustNodeDragLeave}
               onNodeDrop={this.onDustNodeDrop}
+              onNodeContextMenu={this.openContextMenu}
               dragOverUrl={this.state.dustDragOverUrl}
+              contextMenuUrl={contextMenuUrl}
             />
           </ScrollArea>
         ) : null}
@@ -1447,6 +1703,7 @@ class Explorer extends Component {
             />
           );
         })}
+        {this.renderContextMenu()}
       </div>
     );
   }

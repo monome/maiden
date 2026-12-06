@@ -9,6 +9,8 @@
   --neutral-surface-default: #f7f7f7;
   --neutral-surface-highlighted: #f0f0f0;
   --neutral-surface-selected: #89b5f14f;
+  /* Match the grey active-buffer fill (visible when selection ≠ open buffer). */
+  --explorer-row-hover: var(--explorer-active-buffer-background);
   --neutral-subdued-default: #eaeaea;
   --neutral-medium-default: #757575;
   --neutral-base-default: #afafaf;
@@ -47,6 +49,7 @@
   --neutral-surface-default: #25282c;
   --neutral-surface-highlighted: #1f2123;
   --neutral-surface-selected: #4b4231;
+  --explorer-row-hover: var(--explorer-active-buffer-background);
   --neutral-subdued-default: #1d2023;
   --neutral-medium-default: #969896;
   --neutral-medium-selected: #fffc9f;

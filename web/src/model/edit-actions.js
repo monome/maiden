@@ -167,7 +167,43 @@ export const scriptNew = (siblingResource, value, name, category) => ({
   category,
 });
 
-export const scriptDuplicate = (resource) => ({ type: SCRIPT_DUPLICATE, resource });
+export const scriptDuplicate = (resource) => (dispatch, getState) => {
+  if (!resource) {
+    return;
+  }
+
+  const { rootNodes, buffers } = getState().edit;
+  const sourceNode = nodeForResource(rootNodes, resource);
+  if (!sourceNode) {
+    console.log('cannot find existing resource to duplicate');
+    return;
+  }
+
+  // Prefer an already-loaded buffer (includes unsaved edits).
+  if (buffers.get(resource) !== undefined) {
+    dispatch({ type: SCRIPT_DUPLICATE, resource });
+    return;
+  }
+
+  const name = sourceNode.get('name');
+  fetch(resource, { cache: 'no-store' })
+    .then((response) => {
+      if (!response.ok) {
+        throw new Error(response.statusText || 'file not found');
+      }
+      const contentType = response.headers.get('Content-Type') || '';
+      if (contentType.includes('text') || contentType.includes('application/json')) {
+        return response.text();
+      }
+      return response.blob();
+    })
+    .then((value) => {
+      dispatch(scriptNew(resource, value, name));
+    })
+    .catch((error) => {
+      console.log('cannot duplicate resource:', resource, error);
+    });
+};
 
 export const resourceRenameRequest = (resource, name) => ({
   type: RESOURCE_RENAME_REQUEST,
