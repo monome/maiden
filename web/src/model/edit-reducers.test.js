@@ -20,7 +20,9 @@ import {
   RESOURCE_RENAME_SUCCESS,
   RESOURCE_MOVE_SUCCESS,
   RESOURCE_DELETE_SUCCESS,
+  DIRECTORY_READ_REQUEST,
   DIRECTORY_READ_SUCCESS,
+  DIRECTORY_READ_FAILURE,
   EXPLORER_EXPAND_URLS,
 } from './edit-actions';
 import { loadModifiedBuffer, saveModifiedBuffer } from './buffer-storage';
@@ -35,6 +37,46 @@ it('initial state should have empty list', () => {
   expect(state.buffers).toEqual(new Map());
   expect(state.tabs).toEqual(new List());
   expect(state.expandedNodes).toEqual(new Set());
+  expect(state.loadingDirectories).toEqual(new Set());
+});
+
+it('DIRECTORY_READ_REQUEST tracks the resource until success or failure', () => {
+  const resource = '/api/v1/dust/code/awake';
+  let state = {
+    ...scripts(undefined, { type: '@@INIT' }),
+    rootNodes: fromJS([
+      {
+        name: 'dust',
+        url: '/api/v1/dust',
+        children: [
+          {
+            name: 'code',
+            url: '/api/v1/dust/code',
+            children: [{ name: 'awake', url: resource, children: [] }],
+          },
+        ],
+      },
+    ]),
+  };
+
+  state = scripts(state, { type: DIRECTORY_READ_REQUEST, resource });
+  expect(state.loadingDirectories.has(resource)).toBe(true);
+
+  state = scripts(state, {
+    type: DIRECTORY_READ_SUCCESS,
+    resource,
+    value: {
+      entries: [{ name: 'awake.lua', url: `${resource}/awake.lua` }],
+    },
+  });
+  expect(state.loadingDirectories.has(resource)).toBe(false);
+  expect(state.rootNodes.getIn([0, 'children', 0, 'children', 0, 'children']).size).toBe(1);
+
+  const missing = `${resource}/missing`;
+  state = scripts(state, { type: DIRECTORY_READ_REQUEST, resource: missing });
+  expect(state.loadingDirectories.has(missing)).toBe(true);
+  state = scripts(state, { type: DIRECTORY_READ_FAILURE, resource: missing });
+  expect(state.loadingDirectories.has(missing)).toBe(false);
 });
 
 it('BUFFER_SELECT opens an ephemeral tab and replaces it on the next select', () => {

@@ -18,6 +18,59 @@
   animation: explorer-tree-slide-down 100ms ease;
 }
 
+/* Inline after the directory name; width covers side box-shadows so they are not clipped. */
+.explorer-tree-loading {
+  --bubble-size: 0.225px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  align-self: center;
+  margin-left: 8px;
+  width: calc(16 * var(--bubble-size) + 2 * 32 * var(--bubble-size));
+  height: calc(16 * var(--bubble-size));
+  line-height: 0;
+  box-sizing: border-box;
+}
+
+/* cssloaders bubble10; solid/faint pair from explorer text color */
+.explorer-tree-bubble {
+  --color-1: var(--neutral-medium-default);
+  --color-2: color-mix(in srgb, var(--neutral-medium-default) 13%, transparent);
+  --size: var(--bubble-size, 0.225px);
+  display: block;
+  width: calc(16 * var(--size));
+  height: calc(16 * var(--size));
+  border-radius: 50%;
+  background-color: var(--color-1);
+  box-shadow:
+    calc(32 * var(--size)) 0 var(--color-1),
+    calc(-32 * var(--size)) 0 var(--color-1);
+  position: relative;
+  animation: explorer-tree-bubble 0.5s ease-out infinite alternate;
+}
+
+@keyframes explorer-tree-bubble {
+  0% {
+    background-color: var(--color-2);
+    box-shadow:
+      calc(32 * var(--size)) 0 var(--color-2),
+      calc(-32 * var(--size)) 0 var(--color-1);
+  }
+  50% {
+    background-color: var(--color-1);
+    box-shadow:
+      calc(32 * var(--size)) 0 var(--color-2),
+      calc(-32 * var(--size)) 0 var(--color-2);
+  }
+  100% {
+    background-color: var(--color-2);
+    box-shadow:
+      calc(32 * var(--size)) 0 var(--color-1),
+      calc(-32 * var(--size)) 0 var(--color-2);
+  }
+}
+
 @keyframes explorer-tree-slide-down {
   from {
     opacity: 0;

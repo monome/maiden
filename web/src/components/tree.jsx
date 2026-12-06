@@ -3,7 +3,7 @@ import cx from 'classname';
 
 import './tree.css';
 
-const Loading = ({ style }) => <div style={style}>loading...</div>;
+const Loading = () => null;
 
 // Lucide chevron-right / chevron-down (https://lucide.dev/icons/)
 const ChevronRight = ({ size }) => (
@@ -260,18 +260,6 @@ class TreeNode extends Component {
       dropHighlightUrl,
       contextMenuUrl,
     } = this.props;
-    const LoadingDecorator = nodeDecorators.Loading;
-
-    if (node.loading) {
-      return (
-        <ul style={style.subtree} className="explorer-tree-subtree">
-          <li>
-            <LoadingDecorator style={style.loading} />
-          </li>
-        </ul>
-      );
-    }
-
     let { children } = node;
     if (!Array.isArray(children)) {
       children = children ? [children] : [];

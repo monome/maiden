@@ -23,7 +23,9 @@ import {
   BUFFER_READ_SUCCESS,
   BUFFER_READ_FAILURE,
   BUFFER_REHYDRATE,
+  DIRECTORY_READ_REQUEST,
   DIRECTORY_READ_SUCCESS,
+  DIRECTORY_READ_FAILURE,
   BUFFER_SAVE_SUCCESS,
   BUFFER_SELECT,
   BUFFER_CHANGE,
@@ -565,6 +567,17 @@ const initialEditState = {
   buffers: new Map(),
   activeNode: undefined,
   expandedNodes: new Set(),
+  loadingDirectories: new Set(),
+};
+
+const clearLoadingDirectory = (state, resource) => {
+  if (!state.loadingDirectories) {
+    return state;
+  }
+  return {
+    ...state,
+    loadingDirectories: state.loadingDirectories.delete(resource),
+  };
 };
 
 const edit = (state = initialEditState, action) => {
@@ -624,15 +637,25 @@ const edit = (state = initialEditState, action) => {
     case BUFFER_REHYDRATE:
       return handleBufferRehydrate(action, state);
 
-    case DIRECTORY_READ_SUCCESS:
+    case DIRECTORY_READ_REQUEST: {
+      const loadingDirectories = (state.loadingDirectories || new Set()).add(action.resource);
+      return { ...state, loadingDirectories };
+    }
+
+    case DIRECTORY_READ_SUCCESS: {
       // console.log("splice", state.rootNodes, action.resource, action.value)
+      const next = clearLoadingDirectory(state, action.resource);
       return {
-        ...state,
+        ...next,
         rootNodes: ensureVirtualNodesFromBuffers(
-          spliceDirInfo(state.rootNodes, action.resource, fromJS(action.value.entries)),
-          state.buffers,
+          spliceDirInfo(next.rootNodes, action.resource, fromJS(action.value.entries)),
+          next.buffers,
         ),
       };
+    }
+
+    case DIRECTORY_READ_FAILURE:
+      return clearLoadingDirectory(state, action.resource);
 
     case BUFFER_SAVE_SUCCESS: {
       const existing = state.buffers.get(action.resource);
