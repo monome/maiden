@@ -15,9 +15,10 @@ import api, { isProtectedResource } from './api';
 import { USER_DATA_PATH } from './constants';
 import { moveSectionInOrder, orderSections } from './model/section-order';
 import { MIN_SECTION_HEIGHT } from './model/ui-actions';
-import { projectForResource } from './model/buffer-project';
+import { isTopLevelCodeDirectory, projectForResource } from './model/buffer-project';
 import ScrollArea from './components/scroll-area';
 import { ensurePanelGestureGuard } from './panel-gesture-guard';
+import UpdateProjectDialog from './components/update-project-dialog';
 
 const SECTION_DRAG_TYPE = 'application/x-maiden-section';
 const DUST_DRAG_TYPE = 'application/x-maiden-dust';
@@ -1119,6 +1120,33 @@ class Explorer extends Component {
     );
   };
 
+  handleContextUpdate = (selection) => {
+    const fields = selectionFields(selection);
+    if (!fields || !fields.url || !fields.name || !this.props.updateProject) {
+      return;
+    }
+    const { name } = fields;
+    const projectUrl = `/api/v1/project/${encodeURIComponent(name)}`;
+
+    this.props.showModal(
+      <UpdateProjectDialog
+        name={name}
+        projectUrl={projectUrl}
+        updateProject={this.props.updateProject}
+        showModal={this.props.showModal}
+        onDismiss={this.props.hideModal}
+        onUpdated={() => {
+          if (this.props.getProjectSummary) {
+            this.props.getProjectSummary();
+          }
+          if (this.props.refreshDustSubtree) {
+            this.props.refreshDustSubtree(fields.url);
+          }
+        }}
+      />,
+    );
+  };
+
   onContextMenuAction = (action) => {
     const menu = this.state.contextMenu;
     this.closeContextMenu();
@@ -1148,6 +1176,11 @@ class Explorer extends Component {
       case 'new-folder':
         this.handleContextNewFolder(node);
         break;
+      case 'update':
+        if (fields && fields.isDirectory && isTopLevelCodeDirectory(fields.url)) {
+          this.handleContextUpdate(node);
+        }
+        break;
       default:
         break;
     }
@@ -1161,6 +1194,8 @@ class Explorer extends Component {
     const fields = selectionFields(menu.node);
     const protectedNode = Boolean(fields && isProtectedResource(fields.url));
     const isDirectory = Boolean(fields && fields.isDirectory);
+    const canUpdateProject =
+      isDirectory && fields && isTopLevelCodeDirectory(fields.url);
     const items = [
       { id: 'rename', label: 'rename...', disabled: protectedNode },
       { id: 'duplicate', label: 'duplicate', disabled: protectedNode || isDirectory },
@@ -1168,6 +1203,10 @@ class Explorer extends Component {
       { id: 'sep', separator: true },
       { id: 'new-folder', label: 'new folder...' },
     ];
+    if (canUpdateProject) {
+      items.push({ id: 'sep-update', separator: true });
+      items.push({ id: 'update', label: 'update...' });
+    }
 
     return (
       <ul

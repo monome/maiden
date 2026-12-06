@@ -6,6 +6,7 @@ import ProjectList from './components/project-list';
 
 import ModalContent from './modal-content';
 import UpdateAllDialog from './components/update-all-dialog';
+import UpdateProjectDialog from './components/update-project-dialog';
 
 import './project-activity.css';
 import ModalProgress from './modal-progress';
@@ -203,55 +204,19 @@ class ProjectActivity extends Component {
   };
 
   handleUpdateAction = (url, name) => {
-    console.log('doing update', url);
-
-    const modalCompletion = (choice) => {
-      if (choice === 'ok') {
-        this.props.updateProject(
-          url,
-          name,
-          (success) => {
-            console.log('updated', success);
-            if (success.updated) {
-              this.props.getProjectSummary();
-              this.props.refreshCodeDir();
-              this.props.showModal(
-                this.informModalContent(
-                  `Updated project: "${name}"`,
-                  SYSTEM_RESTART_RECOMMENDATION,
-                ),
-              );
-            } else {
-              this.props.showModal(
-                this.informModalContent(
-                  'No updates',
-                  `The latest version of "${name}" is already installed`,
-                ),
-              );
-            }
-          },
-          (failure) => {
-            console.log('update-project failed', failure);
-            this.props.showModal(
-              this.informModalContent(`Updating project "${name}" failed`, failure.error),
-            );
-          },
-        );
-      } else {
-        // update request canceled
-        this.props.hideModal();
-      }
-    };
-
-    const modalContent = (
-      <ModalContent
-        message={`Update project "${name}"?`}
-        supporting="Local modifications will be overwritten"
-        buttonAction={modalCompletion}
-      />
+    this.props.showModal(
+      <UpdateProjectDialog
+        name={name}
+        projectUrl={url}
+        updateProject={this.props.updateProject}
+        showModal={this.props.showModal}
+        onDismiss={this.modalDismiss}
+        onUpdated={() => {
+          this.props.getProjectSummary();
+          this.props.refreshCodeDir();
+        }}
+      />,
     );
-
-    this.props.showModal(modalContent);
   };
 
   handleRemoveAction = (url, name) => {

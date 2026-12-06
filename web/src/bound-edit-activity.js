@@ -13,6 +13,7 @@ import {
   bufferRead,
   bufferCheckStale,
   directoryRead,
+  refreshDustSubtree,
   bufferSave,
   bufferChange,
   bufferSelect,
@@ -47,6 +48,7 @@ import {
 } from './model/ui-actions';
 
 import { replSend } from './model/repl-actions';
+import { getProjectSummary, updateProject } from './model/project-actions';
 
 import { editorConfig } from './model/config-actions';
 
@@ -143,6 +145,7 @@ const mapDispatchToProps = (dispatch) => ({
   directoryRead: (resource) => {
     dispatch(directoryRead(resource));
   },
+  explorerRefreshDustSubtree: (resource) => dispatch(refreshDustSubtree(resource)),
   bufferChange: (resource, value) => {
     dispatch(bufferChange(resource, value));
   },
@@ -258,6 +261,12 @@ const mapDispatchToProps = (dispatch) => ({
   },
   explorerCollapseSections: (urls) => {
     dispatch(collapseSections(urls));
+  },
+  explorerUpdateProject: (projectURL, name, onSuccess, onFailure) => {
+    dispatch(updateProject(projectURL, name, onSuccess, onFailure));
+  },
+  explorerGetProjectSummary: (onSuccess) => {
+    dispatch(getProjectSummary(onSuccess));
   },
 
   // editor
