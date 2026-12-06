@@ -188,6 +188,11 @@ const TreeHeader = (props) => {
   return (
     <span className={className}>
       <span className="explorer-entry-name">{node.name}</span>
+      {node.loading ? (
+        <span className="explorer-tree-loading" role="status" aria-label="Loading">
+          <span className="explorer-tree-bubble" aria-hidden="true" />
+        </span>
+      ) : null}
       {playToggle || node.modified ? (
         <span className="explorer-entry-trailing">
           {playToggle}

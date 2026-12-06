@@ -59,6 +59,7 @@ const getActiveNodeResource = (editState) => editState.activeNode;
 const getRootNodes = (editState) => editState.rootNodes;
 const getExpandedNodes = (editState) => editState.expandedNodes;
 const getPlayScripts = (editState) => editState.playScripts;
+const getLoadingDirectories = (editState) => editState.loadingDirectories;
 
 const getExplorerData = createSelector(
   [
@@ -68,8 +69,17 @@ const getExplorerData = createSelector(
     getRootNodes,
     getExpandedNodes,
     getPlayScripts,
+    getLoadingDirectories,
   ],
-  (buffers, activeBuffer, activeNode, rootNodes, expandedNodes, playScripts) => {
+  (
+    buffers,
+    activeBuffer,
+    activeNode,
+    rootNodes,
+    expandedNodes,
+    playScripts,
+    loadingDirectories,
+  ) => {
     // enrich script listing w/ modification state, designated play, etc.
 
     const enrich = (items) =>
@@ -93,6 +103,12 @@ const getExplorerData = createSelector(
         }
 
         if (item.children) {
+          // Spinner only for first open of an empty dir; refreshes keep existing rows.
+          item.loading =
+            item.toggled &&
+            Array.isArray(item.children) &&
+            item.children.length === 0 &&
+            Boolean(loadingDirectories && loadingDirectories.has(l.url));
           item.children = enrich(item.children);
         }
 
