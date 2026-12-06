@@ -25,6 +25,22 @@ describe('url-utils', () => {
     });
   });
 
+  describe('resourceForDustPath', () => {
+    it('maps a filesystem dust path to an API resource', () => {
+      const result = urlUtils.resourceForDustPath('/home/we/dust/code/flint/flint.lua');
+      expect(result).toBe('/api/v1/dust/code/flint/flint.lua');
+    });
+
+    it('percent-encodes path segments', () => {
+      const result = urlUtils.resourceForDustPath('/home/we/dust/code/my proj/file.lua');
+      expect(result).toBe('/api/v1/dust/code/my%20proj/file.lua');
+    });
+
+    it('returns null when the path has no dust/ segment', () => {
+      expect(urlUtils.resourceForDustPath('/home/we/norns/lua/core/clock.lua')).toBeNull();
+    });
+  });
+
   describe('isEditPath', () => {
     it('returns true when prefix is "edit"', () => {
       const result = urlUtils.isEditPath('edit/anything');

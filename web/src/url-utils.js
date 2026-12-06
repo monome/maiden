@@ -14,4 +14,24 @@ export const pathToResource = (path) => {
   return sub ? api.resourceForScript(sub, 'dust') : null;
 };
 
+// Map a filesystem path that contains a dust/ segment to a Maiden API resource.
+// Segments are percent-encoded so names with spaces or # match explorer URLs.
+export const resourceForDustPath = (fsPath) => {
+  const path = String(fsPath || '');
+  const i = path.indexOf(DUST_ROOT);
+  if (i === -1) {
+    return null;
+  }
+  const sub = path.substring(i + DUST_ROOT.length);
+  if (!sub) {
+    return null;
+  }
+  const encoded = sub
+    .split('/')
+    .filter((segment) => segment.length > 0)
+    .map((segment) => encodeURIComponent(segment))
+    .join('/');
+  return encoded ? api.resourceForScript(encoded, 'dust') : null;
+};
+
 export const isEditPath = (path) => path && path.startsWith(EDIT_PREFIX);

@@ -81,6 +81,7 @@ class EditActivity extends Component {
       sidebarLayoutWidth: props.ui.sidebarHidden ? 1 : props.ui.sidebarWidth,
       replHeight: props.ui.replHeight,
       replLayoutHeight: props.ui.replHidden ? 0 : props.ui.replHeight,
+      revealRequest: null,
     };
 
     // defaultSize must stay stable: react-resizable-panels re-registers the panel
@@ -89,6 +90,7 @@ class EditActivity extends Component {
     this.replDefaultSize = props.ui.replHidden ? 0 : props.ui.replHeight;
     this.sidebarPanelRef = React.createRef();
     this.replPanelRef = React.createRef();
+    this.nextRevealId = 1;
   }
 
   syncSidebarPanel() {
@@ -165,7 +167,34 @@ class EditActivity extends Component {
     if (prevProps.ui.replHidden !== this.props.ui.replHidden) {
       this.syncReplPanel();
     }
+
+    const { revealRequest } = this.state;
+    if (
+      revealRequest &&
+      activeBuffer &&
+      activeBuffer !== revealRequest.resource &&
+      activeBuffer !== prevProps.activeBuffer
+    ) {
+      // User selected a different buffer before the reveal target became active.
+      this.setState({ revealRequest: null });
+    }
   }
+
+  handleOpenLocation = (resource, line) => {
+    if (!resource || !line) {
+      return;
+    }
+    const id = this.nextRevealId;
+    this.nextRevealId += 1;
+    this.setState({ revealRequest: { id, resource, line } });
+    this.props.bufferSelect(resource);
+  };
+
+  handleRevealComplete = (id) => {
+    this.setState((state) =>
+      state.revealRequest && state.revealRequest.id === id ? { revealRequest: null } : null,
+    );
+  };
 
   getSidebarLayoutWidth() {
     // Toggle-hidden applies before onResize; snap-closed uses live pixels.
@@ -590,6 +619,12 @@ class EditActivity extends Component {
               bufferChange={this.props.bufferChange}
               editorConfig={this.props.editorConfig}
               selectionEval={this.props.selectionEval}
+              revealRequest={
+                this.state.revealRequest && this.state.revealRequest.resource === activeBuffer
+                  ? this.state.revealRequest
+                  : null
+              }
+              onRevealComplete={this.handleRevealComplete}
             />
           </div>
           <EditTools
@@ -749,7 +784,7 @@ class EditActivity extends Component {
               minSize={ui.replMinHeight}
               onResize={this.handleReplResize}
             >
-              <ReplActivity {...this.replSize()} />
+              <ReplActivity {...this.replSize()} onOpenLocation={this.handleOpenLocation} />
             </Panel>
           </Group>
         </Panel>

@@ -126,6 +126,7 @@ const ReplSwitcher = (props) => {
         buffers={props.buffers}
         history={props.history}
         replSend={props.replInput}
+        onOpenLocation={props.onOpenLocation}
         renderChild={!props.isConnected(activeRepl)}
       >
         <ReplConnect {...contentSize} activeRepl={activeRepl} connectAction={props.handleConnect} />
