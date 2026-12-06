@@ -861,12 +861,7 @@ class Section extends Component {
           onDrop={this.onDrop}
         />
         {keepScrollPane ? (
-          <ScrollArea
-            className={cx('explorer-section-tree', {
-              'is-collapsed-pane': isCollapsed,
-              'dust-drag-over-root': dustDragOverSectionRoot,
-            })}
-          >
+          <ScrollArea className={cx('explorer-section-tree', { 'is-collapsed-pane': isCollapsed })}>
             <div
               className="explorer-dust-drop-pad"
               onDragOver={this.onTreePadDragOver}
