@@ -740,6 +740,9 @@ class EditActivity extends Component {
             resourceDelete={this.props.explorerResourceDelete}
             resourceRename={this.handleResourceRename}
             resourceMove={this.props.explorerResourceMove}
+            updateProject={this.props.explorerUpdateProject}
+            getProjectSummary={this.props.explorerGetProjectSummary}
+            refreshDustSubtree={this.props.explorerRefreshDustSubtree}
             collapsedCategories={this.props.collapsedCategories}
             sectionOrder={this.props.sectionOrder}
             sectionHeights={this.props.sectionHeights}

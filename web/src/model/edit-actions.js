@@ -1,4 +1,4 @@
-import api, { readLastModified } from '../api';
+import api, { DUST_CODE_RESOURCE, readLastModified } from '../api';
 import { buffersForProject, sortBuffersByHierarchyDepth, resourceBasename } from './buffer-project';
 import { listModifiedBuffers } from './buffer-storage';
 import { nodeForResource, nodeIsDir } from './listing';
@@ -398,6 +398,50 @@ export const directoryRead = (resource) => (dispatch) => {
 
   directoryReadInflight.set(resource, request);
   return request;
+};
+
+// Re-fetch dust/code, then a project (or other) subtree, then any expanded
+// descendants — in order so a parent refresh cannot wipe a fresher child listing.
+// DIRECTORY_READ_SUCCESS muxes/reattaches virtual nodes from modified buffers.
+export const refreshDustSubtree = (resource) => async (dispatch, getState) => {
+  const urls = [DUST_CODE_RESOURCE];
+  if (
+    resource &&
+    resource !== DUST_CODE_RESOURCE &&
+    resource.startsWith(`${DUST_CODE_RESOURCE}/`)
+  ) {
+    urls.push(resource);
+  }
+
+  const { expandedNodes } = getState().edit;
+  if (expandedNodes && resource) {
+    const prefix = `${resource}/`;
+    const descendants = expandedNodes
+      .filter((url) => typeof url === 'string' && url.startsWith(prefix))
+      .toArray()
+      .sort((a, b) => {
+        const depthDiff = a.split('/').length - b.split('/').length;
+        if (depthDiff !== 0) {
+          return depthDiff;
+        }
+        if (a < b) {
+          return -1;
+        }
+        if (a > b) {
+          return 1;
+        }
+        return 0;
+      });
+    descendants.forEach((url) => {
+      urls.push(url);
+    });
+  }
+
+  for (let i = 0; i < urls.length; i += 1) {
+    // Parent listings must settle before children or they wipe fresher results.
+    // eslint-disable-next-line no-await-in-loop
+    await dispatch(directoryRead(urls[i]));
+  }
 };
 
 // Load ancestor directories for a resource, then expand them in one update so

@@ -8,6 +8,7 @@ import {
   hierarchyDepth,
   sortBuffersByHierarchyDepth,
   isResourceRunnable,
+  isTopLevelCodeDirectory,
   isTopLevelCodeScript,
   isDesignatablePlayScript,
   resolvePlayResource,
@@ -52,6 +53,21 @@ describe('projectForResource', () => {
 
   it('decodes a percent-encoded project name', () => {
     expect(projectForResource('/api/v1/dust/code/my%20proj/file.lua')).toBe('my proj');
+  });
+});
+
+describe('isTopLevelCodeDirectory', () => {
+  it('returns true for a direct child of dust/code', () => {
+    expect(isTopLevelCodeDirectory('/api/v1/dust/code/awake')).toBe(true);
+    expect(isTopLevelCodeDirectory('/api/v1/dust/code/no-folder.lua')).toBe(true);
+  });
+
+  it('returns false for nested paths and non-code roots', () => {
+    expect(isTopLevelCodeDirectory('/api/v1/dust/code/awake/lib')).toBe(false);
+    expect(isTopLevelCodeDirectory('/api/v1/dust/code')).toBe(false);
+    expect(isTopLevelCodeDirectory('/api/v1/dust/audio/sample')).toBe(false);
+    expect(isTopLevelCodeDirectory('')).toBe(false);
+    expect(isTopLevelCodeDirectory(undefined)).toBe(false);
   });
 });
 

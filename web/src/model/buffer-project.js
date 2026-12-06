@@ -89,13 +89,9 @@ export const isResourceRunnable = (resource) => {
   return segments.length - (dustIndex + 2) >= 1;
 };
 
-// True when resource is a .lua file directly under dust/code.
-export const isTopLevelCodeScript = (resource) => {
-  const path = String(resource || '');
-  if (!path.endsWith('.lua')) {
-    return false;
-  }
-  const segments = pathSegments(path);
+// True when resource is a direct child of dust/code (file or directory).
+export const isTopLevelCodeDirectory = (resource) => {
+  const segments = pathSegments(resource);
   const dustIndex = segments.findIndex(
     (segment, index) => segment === 'dust' && segments[index + 1] === 'code',
   );
@@ -103,6 +99,15 @@ export const isTopLevelCodeScript = (resource) => {
     return false;
   }
   return segments.length - (dustIndex + 2) === 1;
+};
+
+// True when resource is a .lua file directly under dust/code.
+export const isTopLevelCodeScript = (resource) => {
+  const path = String(resource || '');
+  if (!path.endsWith('.lua')) {
+    return false;
+  }
+  return isTopLevelCodeDirectory(path);
 };
 
 // True when resource is a .lua file inside a dust/code project folder (any depth).
