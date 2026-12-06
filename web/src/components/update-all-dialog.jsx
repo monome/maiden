@@ -1,5 +1,6 @@
 import React, { Component } from 'react';
 import IconButton from '../icon-button';
+import ScrollArea from './scroll-area';
 import { ICONS } from '../svg-icons';
 import '../modal-content.css';
 import './update-all-dialog.css';
@@ -128,7 +129,7 @@ class UpdateAllDialog extends Component {
         <div className="update-all-dialog-restart supporting">
           {finished && anyUpdated ? SYSTEM_RESTART_RECOMMENDATION : '\u00a0'}
         </div>
-        <div className="update-all-dialog-failures">
+        <ScrollArea className="update-all-dialog-failures">
           <div className="update-all-dialog-failures-header">Failed</div>
           {failures.length === 0 ? (
             <div className="update-all-dialog-failures-empty">No failures</div>
@@ -144,7 +145,7 @@ class UpdateAllDialog extends Component {
               </tbody>
             </table>
           )}
-        </div>
+        </ScrollArea>
         <div className="button-container">{this.renderButtons()}</div>
       </div>
     );
