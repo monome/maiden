@@ -106,6 +106,14 @@ class ConfigureActivity extends Component {
               {this.renderEditorOption('autoHideSections', true, 'on')}
             </div>
           </div>
+          <div className="configure-header">session</div>
+          <div className="configure-item">
+            <div className="configure-label">remember state:</div>
+            <div className="configure-options">
+              {this.renderEditorOption('persistEditorState', false, 'off')}
+              {this.renderEditorOption('persistEditorState', true, 'on')}
+            </div>
+          </div>
         </div>
         <div className="configure-lower">
           <div className="configure-about">

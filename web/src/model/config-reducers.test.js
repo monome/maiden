@@ -12,4 +12,9 @@ describe('config reducer defaults', () => {
     const state = config(undefined, { type: '@@INIT' });
     expect(state.editor.autoHideSections).toBe(false);
   });
+
+  it('defaults persistEditorState to off', () => {
+    const state = config(undefined, { type: '@@INIT' });
+    expect(state.editor.persistEditorState).toBe(false);
+  });
 });
