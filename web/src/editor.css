@@ -89,6 +89,21 @@
   padding-left: 3px !important;
 }
 
+/*
+ * Keep native selection off the editor lines in every browser. Some browsers
+ * turn it on while hovering the lines, and scrolling recycles those nodes and
+ * drops that selection. The editor paints its own highlight.
+ */
+.monaco-editor .lines-content,
+.monaco-editor .view-line,
+.monaco-editor .view-lines,
+.monaco-editor .lines-content:hover,
+.monaco-editor .view-line:hover,
+.monaco-editor .view-lines:hover {
+  user-select: none !important;
+  -webkit-user-select: none !important;
+}
+
 /* Keep Monaco overflow widgets (suggest, hover, find) below workspace modals */
 .monaco-editor .suggest-widget,
 .monaco-editor .monaco-hover,
