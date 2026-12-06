@@ -27,6 +27,7 @@ import {
   scriptDuplicate,
   resourceDelete,
   resourceRename,
+  resourceMove,
   toolInvoke,
   explorerActiveNode,
   explorerToggleNode,
@@ -235,12 +236,14 @@ const mapDispatchToProps = (dispatch) => ({
   explorerScriptDuplicate: (source) => {
     dispatch(scriptDuplicate(source));
   },
-  explorerResourceDelete: (resource) => {
-    dispatch(resourceDelete(resource));
+  explorerResourceDelete: (resource, cb) => {
+    dispatch(resourceDelete(resource, cb));
   },
   explorerResourceRename: (activeNode, newName, virtual) => {
     dispatch(resourceRename(activeNode, newName, virtual));
   },
+  explorerResourceMove: (sources, destination, options) =>
+    dispatch(resourceMove(sources, destination, options)),
   explorerDirectoryCreate: (resource, name, category) => {
     dispatch(directoryCreate(resource, name, category));
   },

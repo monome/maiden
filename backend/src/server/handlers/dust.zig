@@ -226,6 +226,175 @@ pub fn patch(app: *App, req: *httpz.Request, res: *httpz.Response) !void {
     try respond.value(res, .ok, .{ .url = url });
 }
 
+const MoveBody = struct {
+    sources: []const []const u8 = &.{},
+    destination: []const u8 = "",
+    overwrite: bool = false,
+};
+
+const MoveSource = struct {
+    from_url: []const u8,
+    rel: []const u8,
+    abs: []const u8,
+    basename: []const u8,
+};
+
+/// POST /api/v1/dust/move — relocate one or more dust entries into a destination directory.
+pub fn move(app: *App, req: *httpz.Request, res: *httpz.Response) !void {
+    const body_bytes = try readBody(req, res.arena, 256 * 1024);
+    const parsed = std.json.parseFromSlice(MoveBody, res.arena, body_bytes, .{
+        .allocate = .alloc_always,
+        .ignore_unknown_fields = true,
+    }) catch {
+        try respond.err(res, .bad_request, "invalid json body");
+        return;
+    };
+    const body = parsed.value;
+    if (body.sources.len == 0) {
+        try respond.err(res, .bad_request, "missing sources");
+        return;
+    }
+    if (body.destination.len == 0) {
+        try respond.err(res, .bad_request, "missing destination");
+        return;
+    }
+
+    const dest_rel = apiUrlToDustRel(res.arena, body.destination) catch {
+        try respond.err(res, .bad_request, "invalid destination");
+        return;
+    };
+    const dest_abs = dust.devicePath(res.arena, app.cfg.dust_path, dest_rel) catch |e| switch (e) {
+        error.BadPath => {
+            try respond.err(res, .bad_request, "invalid destination");
+            return;
+        },
+        else => return e,
+    };
+    const dest_st = fsx.statFile(dest_abs) catch {
+        try respond.err(res, .not_found, "destination does not exist");
+        return;
+    };
+    if (dest_st.kind != .directory) {
+        try respond.err(res, .bad_request, "destination is not a directory");
+        return;
+    }
+    const dest_norm = normalizeRel(dest_rel);
+
+    var resolved: std.ArrayListUnmanaged(MoveSource) = .empty;
+    for (body.sources) |source_url| {
+        const rel = apiUrlToDustRel(res.arena, source_url) catch {
+            try respond.err(res, .bad_request, "invalid source");
+            return;
+        };
+        const norm = normalizeRel(rel);
+        if (isProtectedRel(norm)) {
+            try respond.err(res, .bad_request, "cannot move protected path");
+            return;
+        }
+        const abs = dust.devicePath(res.arena, app.cfg.dust_path, rel) catch |e| switch (e) {
+            error.BadPath => {
+                try respond.err(res, .bad_request, "invalid source");
+                return;
+            },
+            else => return e,
+        };
+        if (!fsx.accessExists(abs)) {
+            try respond.err(res, .not_found, "file does not exist");
+            return;
+        }
+        if (pathIsBelowOrEqual(dest_norm, norm)) {
+            try respond.err(res, .bad_request, "cannot move a path into itself");
+            return;
+        }
+        const basename = std.fs.path.basename(norm);
+        if (basename.len == 0) {
+            try respond.err(res, .bad_request, "cannot move protected path");
+            return;
+        }
+        try resolved.append(res.arena, .{
+            .from_url = try dustUrlForRel(res.arena, norm),
+            .rel = norm,
+            .abs = abs,
+            .basename = basename,
+        });
+    }
+
+    // Drop sources nested under another source; the child moves with its parent.
+    var kept: std.ArrayListUnmanaged(MoveSource) = .empty;
+    for (resolved.items, 0..) |candidate, i| {
+        var nested = false;
+        for (resolved.items, 0..) |other, j| {
+            if (i == j) continue;
+            if (std.mem.eql(u8, candidate.rel, other.rel)) continue;
+            if (pathIsBelowOrEqual(candidate.rel, other.rel)) {
+                nested = true;
+                break;
+            }
+        }
+        if (!nested) try kept.append(res.arena, candidate);
+    }
+
+    // Drop no-ops (already in the destination) and reject duplicate basenames.
+    var to_move: std.ArrayListUnmanaged(MoveSource) = .empty;
+    for (kept.items) |candidate| {
+        const parent = std.fs.path.dirname(candidate.rel) orelse "";
+        if (std.mem.eql(u8, parent, dest_norm)) continue;
+        for (to_move.items) |existing| {
+            if (std.mem.eql(u8, existing.basename, candidate.basename)) {
+                try respond.err(res, .bad_request, "duplicate source basename");
+                return;
+            }
+        }
+        try to_move.append(res.arena, candidate);
+    }
+
+    var conflicts: std.ArrayListUnmanaged(struct { name: []const u8, url: []const u8 }) = .empty;
+    for (to_move.items) |candidate| {
+        const target_abs = try std.fs.path.join(res.arena, &.{ dest_abs, candidate.basename });
+        if (fsx.accessExists(target_abs)) {
+            const target_rel = if (dest_norm.len > 0)
+                try std.fs.path.join(res.arena, &.{ dest_norm, candidate.basename })
+            else
+                candidate.basename;
+            try conflicts.append(res.arena, .{
+                .name = candidate.basename,
+                .url = try dustUrlForRel(res.arena, target_rel),
+            });
+        }
+    }
+
+    if (conflicts.items.len > 0 and !body.overwrite) {
+        try respond.value(res, .conflict, .{ .conflicts = conflicts.items });
+        return;
+    }
+
+    var moves: std.ArrayListUnmanaged(struct { from: []const u8, url: []const u8 }) = .empty;
+    for (to_move.items) |candidate| {
+        const target_abs = try std.fs.path.join(res.arena, &.{ dest_abs, candidate.basename });
+        if (fsx.accessExists(target_abs)) {
+            fsx.deleteTree(target_abs) catch |e| {
+                try respond.err(res, .internal_server_error, @errorName(e));
+                return;
+            };
+        }
+        fsx.rename(candidate.abs, target_abs) catch |e| {
+            try respond.err(res, .internal_server_error, @errorName(e));
+            return;
+        };
+        fsx.syncParent(target_abs);
+        const target_rel = if (dest_norm.len > 0)
+            try std.fs.path.join(res.arena, &.{ dest_norm, candidate.basename })
+        else
+            try res.arena.dupe(u8, candidate.basename);
+        try moves.append(res.arena, .{
+            .from = candidate.from_url,
+            .url = try dustUrlForRel(res.arena, target_rel),
+        });
+    }
+
+    try respond.value(res, .ok, .{ .moves = moves.items });
+}
+
 /// DELETE /api/v1/dust and /api/v1/dust/*
 pub fn delete(app: *App, req: *httpz.Request, res: *httpz.Response) !void {
     const name = dustName(res.arena, req.url.path) catch {
@@ -258,6 +427,50 @@ fn dustName(allocator: std.mem.Allocator, path: []const u8) error{ InvalidEscape
     const raw = if (path.len > prefix.len) path[prefix.len..] else "";
     if (raw.len == 0) return "";
     return try urlx.percentDecodePath(allocator, raw);
+}
+
+/// Decode an absolute dust API url (`/api/v1/dust/...`) to a relative path.
+fn apiUrlToDustRel(allocator: std.mem.Allocator, url: []const u8) error{ BadPath, InvalidEscape, OutOfMemory }![]const u8 {
+    const prefix = "/api/v1/dust";
+    if (!std.mem.startsWith(u8, url, prefix)) return error.BadPath;
+    const rest = url[prefix.len..];
+    if (rest.len == 0) return "";
+    if (rest[0] != '/') return error.BadPath;
+    return try urlx.percentDecodePath(allocator, rest);
+}
+
+fn normalizeRel(rel: []const u8) []const u8 {
+    var n = rel;
+    if (n.len > 0 and n[0] == '/') n = n[1..];
+    while (n.len > 0 and n[n.len - 1] == '/') n = n[0 .. n.len - 1];
+    return n;
+}
+
+fn isProtectedRel(norm: []const u8) bool {
+    if (norm.len == 0) return true;
+    const protected = [_][]const u8{ "code", "audio", "data", "data/sources", "data/catalogs" };
+    for (protected) |p| {
+        if (std.mem.eql(u8, norm, p)) return true;
+    }
+    return false;
+}
+
+/// True when `path` equals `ancestor` or is strictly under it on a `/` boundary.
+fn pathIsBelowOrEqual(path: []const u8, ancestor: []const u8) bool {
+    if (std.mem.eql(u8, path, ancestor)) return true;
+    if (ancestor.len == 0) return true;
+    if (path.len <= ancestor.len) return false;
+    return std.mem.startsWith(u8, path, ancestor) and path[ancestor.len] == '/';
+}
+
+fn dustUrlForRel(allocator: std.mem.Allocator, norm: []const u8) ![]u8 {
+    var parts: std.ArrayListUnmanaged([]const u8) = .empty;
+    var it = std.mem.splitScalar(u8, norm, '/');
+    while (it.next()) |part| {
+        if (part.len == 0) continue;
+        try parts.append(allocator, part);
+    }
+    return try dust.resourcePath(allocator, "/api/v1/dust", parts.items);
 }
 
 /// Percent-encode each segment of a decoded relative path under `/api/v1/dust`.

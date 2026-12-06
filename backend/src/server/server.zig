@@ -170,7 +170,10 @@ fn registerRoutes(router: anytype) void {
     router.all("/api/v1", methodNotAllowed, .{});
     router.get("/api/v1", apiVersion, .{});
 
-    // Dust
+    // Dust — exact /move before the /* wildcard so POST is not treated as a dust path
+    router.all("/api/v1/dust/move", methodNotAllowed, .{});
+    router.post("/api/v1/dust/move", handlers.dust.move, .{});
+
     router.all("/api/v1/dust", methodNotAllowed, .{});
     router.all("/api/v1/dust/*", methodNotAllowed, .{});
     router.get("/api/v1/dust", handlers.dust.get, .{});

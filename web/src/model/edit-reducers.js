@@ -15,6 +15,7 @@ import {
   childrenOfRoot,
   directoryNode,
   nodeIsDir,
+  orderByTypeThenName,
 } from './listing';
 
 import {
@@ -40,6 +41,7 @@ import {
   SCRIPT_DUPLICATE,
   DIRECTORY_CREATE_SUCCESS,
   RESOURCE_RENAME_SUCCESS,
+  RESOURCE_MOVE_SUCCESS,
   TOOL_INVOKE,
   EXPLORER_ACTIVE_NODE,
   EXPLORER_TOGGLE_NODE,
@@ -397,6 +399,104 @@ const handleResourceRenameSuccess = (action, state) => {
   };
 };
 
+const destinationChildrenAreLoaded = (state, destUrl) => {
+  const destNode = nodeForResource(state.rootNodes, destUrl);
+  if (!destNode || !nodeIsDir(destNode)) {
+    return false;
+  }
+  if (state.expandedNodes && state.expandedNodes.has(destUrl)) {
+    return true;
+  }
+  const children = destNode.get('children');
+  return Boolean(children && children.size > 0);
+};
+
+const applyOneResourceMove = (state, fromResource, toResource) => {
+  if (!fromResource || !toResource || fromResource === toResource) {
+    return state;
+  }
+
+  let next = state;
+  const existingDest = nodeForResource(next.rootNodes, toResource);
+  if (existingDest && toResource !== fromResource) {
+    // Overwrite: drop the destination entry before splicing the source in.
+    next = handleResourceDeleteSuccess({ resource: toResource }, next);
+  }
+
+  const oldNode = nodeForResource(next.rootNodes, fromResource);
+  if (!oldNode) {
+    return next;
+  }
+
+  const newName = resourceBasename(toResource);
+  let relocated = oldNode.set('url', toResource).set('name', newName);
+  if (relocated.has('children')) {
+    relocated = relocated.set(
+      'children',
+      rewriteListingUrlsBelow(relocated.get('children'), fromResource, toResource),
+    );
+  }
+
+  const fromPath = keyPathForResource(next.rootNodes, fromResource);
+  let rootNodes = next.rootNodes.removeIn(fromPath);
+
+  const destUrl = toResource.replace(/\/[^/]*$/, '');
+  if (destinationChildrenAreLoaded({ ...next, rootNodes }, destUrl)) {
+    const destPath = keyPathForResource(rootNodes, destUrl);
+    if (destPath) {
+      const childrenPath = destPath.push('children');
+      const children = rootNodes.getIn(childrenPath) || new List();
+      rootNodes = rootNodes.setIn(childrenPath, children.push(relocated).sort(orderByTypeThenName));
+    }
+  }
+
+  let buffers = next.buffers;
+  const ownBuffer = buffers.get(fromResource);
+  if (ownBuffer !== undefined) {
+    buffers = buffers
+      .set(toResource, ownBuffer.set('project', projectForResource(toResource)))
+      .delete(fromResource);
+  }
+  buffers = renameLoadedResourcesBelow(buffers, fromResource, toResource);
+
+  let activeBuffer = next.activeBuffer;
+  if (activeBuffer === fromResource) {
+    activeBuffer = toResource;
+  } else if (resourceIsBelow(activeBuffer, fromResource)) {
+    activeBuffer = rewriteResourceBelow(activeBuffer, fromResource, toResource);
+  }
+
+  let activeNode = next.activeNode;
+  if (activeNode === fromResource) {
+    activeNode = toResource;
+  } else if (resourceIsBelow(activeNode, fromResource)) {
+    activeNode = rewriteResourceBelow(activeNode, fromResource, toResource);
+  }
+
+  const tabs = rewriteTabsBelow(next.tabs, fromResource, toResource);
+  const expandedNodes = rewriteExpandedNodesBelow(next.expandedNodes, fromResource, toResource);
+  renameModifiedBuffer(fromResource, toResource, newName);
+
+  return {
+    ...next,
+    activeBuffer,
+    activeNode,
+    tabs,
+    rootNodes,
+    buffers,
+    expandedNodes,
+    playScripts: rewritePlayScriptsOnRename(next.playScripts, fromResource, toResource),
+  };
+};
+
+const handleResourceMoveSuccess = (action, state) => {
+  const moves = action.moves || [];
+  return moves.reduce(
+    (acc, move) => applyOneResourceMove(acc, move && move.from, move && move.url),
+    state,
+  );
+};
+
 const handleBufferRehydrate = (action, state) => {
   const { resource, payload } = action;
   if (!resource || !payload || typeof payload.value !== 'string') {
@@ -709,6 +809,9 @@ const edit = (state = initialEditState, action) => {
 
     case RESOURCE_RENAME_SUCCESS:
       return handleResourceRenameSuccess(action, state);
+
+    case RESOURCE_MOVE_SUCCESS:
+      return handleResourceMoveSuccess(action, state);
 
     case DIRECTORY_CREATE_SUCCESS:
       return handleDirectoryCreateSuccess(action, state);

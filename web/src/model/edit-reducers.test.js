@@ -18,6 +18,7 @@ import {
   SCRIPT_NEW,
   PLAY_SCRIPT_SELECT,
   RESOURCE_RENAME_SUCCESS,
+  RESOURCE_MOVE_SUCCESS,
   RESOURCE_DELETE_SUCCESS,
   DIRECTORY_READ_SUCCESS,
   EXPLORER_EXPAND_URLS,
@@ -1044,6 +1045,137 @@ it('RESOURCE_DELETE_SUCCESS clears localStorage recovery for virtual files', () 
   const state = scripts(initial, { type: RESOURCE_DELETE_SUCCESS, resource });
   expect(loadModifiedBuffer(resource)).toBeNull();
   expect(state.buffers.has(resource)).toBe(false);
+});
+
+it('RESOURCE_MOVE_SUCCESS moves a file between loaded directories', () => {
+  const from = '/api/v1/dust/code/awake/a.lua';
+  const to = '/api/v1/dust/data/a.lua';
+  const other = '/api/v1/dust/code/awake/b.lua';
+
+  const initial = {
+    activeBuffer: from,
+    activeNode: from,
+    tabs: new List([new Map({ resource: from, pinned: true })]),
+    rootNodes: fromJS([
+      {
+        name: 'dust',
+        url: '/api/v1/dust',
+        children: [
+          {
+            name: 'code',
+            url: '/api/v1/dust/code',
+            children: [
+              {
+                name: 'awake',
+                url: '/api/v1/dust/code/awake',
+                children: [
+                  { name: 'a.lua', url: from },
+                  { name: 'b.lua', url: other },
+                ],
+              },
+            ],
+          },
+          {
+            name: 'data',
+            url: '/api/v1/dust/data',
+            children: [],
+          },
+        ],
+      },
+    ]),
+    buffers: new Map({
+      [from]: new Map({ project: 'awake', value: 'a' }),
+      [other]: new Map({ project: 'awake', value: 'b' }),
+    }),
+    expandedNodes: new Set(['/api/v1/dust/code/awake', '/api/v1/dust/data']),
+  };
+
+  const state = scripts(initial, {
+    type: RESOURCE_MOVE_SUCCESS,
+    moves: [{ from, url: to }],
+  });
+
+  const awakeChildren = state.rootNodes.getIn([0, 'children', 0, 'children', 0, 'children']);
+  expect(awakeChildren.find((n) => n.get('url') === from)).toBeUndefined();
+  expect(awakeChildren.find((n) => n.get('url') === other)).toBeTruthy();
+
+  const dataChildren = state.rootNodes
+    .getIn([0, 'children'])
+    .find((n) => n.get('name') === 'data')
+    .get('children');
+  expect(dataChildren.find((n) => n.get('url') === to)).toBeTruthy();
+
+  expect(state.buffers.has(from)).toBe(false);
+  expect(state.buffers.get(to).get('value')).toBe('a');
+  expect(state.activeBuffer).toBe(to);
+  expect(state.tabs.getIn([0, 'resource'])).toBe(to);
+});
+
+it('RESOURCE_MOVE_SUCCESS rewrites nested buffers and tabs for a directory', () => {
+  const fromDir = '/api/v1/dust/code/awake';
+  const toDir = '/api/v1/dust/data/awake';
+  const fromLib = `${fromDir}/lib/x.lua`;
+  const toLib = `${toDir}/lib/x.lua`;
+
+  const initial = {
+    activeBuffer: fromLib,
+    activeNode: fromDir,
+    tabs: new List([new Map({ resource: fromLib, pinned: false })]),
+    rootNodes: fromJS([
+      {
+        name: 'dust',
+        url: '/api/v1/dust',
+        children: [
+          {
+            name: 'code',
+            url: '/api/v1/dust/code',
+            children: [
+              {
+                name: 'awake',
+                url: fromDir,
+                children: [
+                  {
+                    name: 'lib',
+                    url: `${fromDir}/lib`,
+                    children: [{ name: 'x.lua', url: fromLib }],
+                  },
+                ],
+              },
+            ],
+          },
+          {
+            name: 'data',
+            url: '/api/v1/dust/data',
+            children: [],
+          },
+        ],
+      },
+    ]),
+    buffers: new Map({
+      [fromLib]: new Map({ project: 'awake', value: 'lib' }),
+    }),
+    expandedNodes: new Set([fromDir, `${fromDir}/lib`, '/api/v1/dust/data']),
+    playScripts: new Map({ awake: fromLib }),
+  };
+
+  const state = scripts(initial, {
+    type: RESOURCE_MOVE_SUCCESS,
+    moves: [{ from: fromDir, url: toDir }],
+  });
+
+  expect(state.buffers.has(fromLib)).toBe(false);
+  // Moved out of dust/code, so the project tag clears.
+  expect(state.buffers.get(toLib).get('project')).toBeNull();
+  expect(state.activeBuffer).toBe(toLib);
+  expect(state.tabs.getIn([0, 'resource'])).toBe(toLib);
+  expect(state.expandedNodes.has(toDir)).toBe(true);
+  expect(state.expandedNodes.has(`${toDir}/lib`)).toBe(true);
+  expect(state.playScripts.get('awake')).toBe(toLib);
+
+  const dataNode = state.rootNodes.getIn([0, 'children']).find((n) => n.get('name') === 'data');
+  const moved = dataNode.get('children').find((n) => n.get('name') === 'awake');
+  expect(moved.get('url')).toBe(toDir);
+  expect(moved.getIn(['children', 0, 'children', 0, 'url'])).toBe(toLib);
 });
 
 // TODO: figure out how to test the internal functions

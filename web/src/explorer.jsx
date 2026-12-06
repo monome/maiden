@@ -20,6 +20,85 @@ import ScrollArea from './components/scroll-area';
 import { ensurePanelGestureGuard } from './panel-gesture-guard';
 
 const SECTION_DRAG_TYPE = 'application/x-maiden-section';
+const DUST_DRAG_TYPE = 'application/x-maiden-dust';
+
+// Filled on dragstart so dragover can validate (getData is empty until drop).
+let dustDragSources = null;
+
+// Later multi-select will return the selection when it contains the dragged node.
+export const sourcesForDrag = (node) => {
+  if (!node || !node.url) {
+    return [];
+  }
+  return [node.url];
+};
+
+const parentResourceUrl = (resource) => {
+  if (!resource) {
+    return null;
+  }
+  const idx = resource.lastIndexOf('/');
+  if (idx <= 0) {
+    return null;
+  }
+  return resource.slice(0, idx);
+};
+
+const resourceIsOrBelow = (resource, ancestor) =>
+  Boolean(resource && ancestor && (resource === ancestor || resource.startsWith(`${ancestor}/`)));
+
+const resolveDropDestination = (targetNode) => {
+  if (!targetNode || !targetNode.url) {
+    return null;
+  }
+  if (targetNode.children !== undefined) {
+    return targetNode.url;
+  }
+  return parentResourceUrl(targetNode.url);
+};
+
+const isValidDustMove = (sources, destination) => {
+  if (!destination || !Array.isArray(sources) || sources.length === 0) {
+    return false;
+  }
+  let anyMoves = false;
+  for (let i = 0; i < sources.length; i += 1) {
+    const source = sources[i];
+    if (!source) {
+      continue;
+    }
+    if (resourceIsOrBelow(destination, source)) {
+      return false;
+    }
+    if (parentResourceUrl(source) !== destination) {
+      anyMoves = true;
+    }
+  }
+  return anyMoves;
+};
+
+const findNodeByUrl = (nodes, url) => {
+  if (!nodes || !url) {
+    return null;
+  }
+  const list = Array.isArray(nodes) ? nodes : [nodes];
+  for (let i = 0; i < list.length; i += 1) {
+    const node = list[i];
+    if (!node) {
+      continue;
+    }
+    if (node.url === url) {
+      return node;
+    }
+    if (node.children) {
+      const found = findNodeByUrl(node.children, url);
+      if (found) {
+        return found;
+      }
+    }
+  }
+  return null;
+};
 
 const TreeHeader = (props) => {
   const { node, onToggleDesignated } = props;
@@ -49,6 +128,8 @@ const TreeHeader = (props) => {
         data-tooltip-id={playTooltipId}
         data-tooltip-content={playTooltip}
         data-tooltip-place="right"
+        draggable={false}
+        onDragStart={(event) => event.preventDefault()}
         onClick={(event) => {
           event.stopPropagation();
           if (onToggleDesignated) {
@@ -116,7 +197,10 @@ const SectionHeader = (props) => {
 
   return (
     <div
-      className={cx('explorer-header', { 'drag-over': props.dragOver })}
+      className={cx('explorer-header', {
+        'drag-over': props.dragOver,
+        'dust-drag-over': props.dustDragOver,
+      })}
       draggable
       onDragStart={props.onDragStart}
       onDragEnd={props.onDragEnd}
@@ -377,7 +461,21 @@ class Section extends Component {
   };
 
   onDragOver = (event) => {
-    if (![...event.dataTransfer.types].includes(SECTION_DRAG_TYPE)) {
+    const types = [...event.dataTransfer.types];
+    if (types.includes(DUST_DRAG_TYPE)) {
+      const destination = this.props.sectionNode && this.props.sectionNode.url;
+      if (!isValidDustMove(dustDragSources || [], destination)) {
+        event.dataTransfer.dropEffect = 'none';
+        return;
+      }
+      event.preventDefault();
+      event.dataTransfer.dropEffect = 'move';
+      if (this.props.onDustDragOverDestination) {
+        this.props.onDustDragOverDestination(destination);
+      }
+      return;
+    }
+    if (!types.includes(SECTION_DRAG_TYPE)) {
       return;
     }
     event.preventDefault();
@@ -394,16 +492,124 @@ class Section extends Component {
     if (this.state.dragOver) {
       this.setState({ dragOver: false });
     }
+    if (this.props.onDustDragLeave) {
+      this.props.onDustDragLeave();
+    }
   };
 
   onDrop = (event) => {
     event.preventDefault();
-    const draggedName =
-      event.dataTransfer.getData(SECTION_DRAG_TYPE) || event.dataTransfer.getData('text/plain');
+    const types = [...event.dataTransfer.types];
     // Drop targets never receive dragend; clear drag UI state here.
     this.setState({ dragOver: false, dragging: false });
+
+    if (types.includes(DUST_DRAG_TYPE) || event.dataTransfer.getData(DUST_DRAG_TYPE)) {
+      let sources = [];
+      try {
+        sources = JSON.parse(event.dataTransfer.getData(DUST_DRAG_TYPE) || '[]');
+      } catch (err) {
+        sources = dustDragSources || [];
+      }
+      const destination = this.props.sectionNode && this.props.sectionNode.url;
+      if (this.props.onDustDrop) {
+        this.props.onDustDrop(sources, destination);
+      }
+      return;
+    }
+
+    const draggedName =
+      event.dataTransfer.getData(SECTION_DRAG_TYPE) || event.dataTransfer.getData('text/plain');
     if (this.props.onSectionDrop) {
       this.props.onSectionDrop(draggedName, this.props.name);
+    }
+  };
+
+  canDragNode = (node) => Boolean(node && node.url && !isProtectedResource(node.url));
+
+  onNodeDragStart = (event, node) => {
+    if (this.props.onDustDragStart) {
+      this.props.onDustDragStart(event, node);
+    }
+  };
+
+  onNodeDragEnd = (event, node) => {
+    if (this.props.onDustDragEnd) {
+      this.props.onDustDragEnd(event, node);
+    }
+  };
+
+  onNodeDragOver = (event, node) => {
+    if (this.props.onDustNodeDragOver) {
+      this.props.onDustNodeDragOver(event, node);
+    }
+  };
+
+  onNodeDragLeave = (event, node) => {
+    if (this.props.onDustNodeDragLeave) {
+      this.props.onDustNodeDragLeave(event, node);
+    }
+  };
+
+  onNodeDrop = (event, node) => {
+    if (this.props.onDustNodeDrop) {
+      this.props.onDustNodeDrop(event, node);
+    }
+  };
+
+  // Empty space under/around rows drops into this section's root.
+  isDustEventOverTreeRow = (event) => {
+    const target = event.target;
+    return Boolean(target && target.closest && target.closest('.explorer-tree-row'));
+  };
+
+  onTreePadDragOver = (event) => {
+    if (![...event.dataTransfer.types].includes(DUST_DRAG_TYPE)) {
+      return;
+    }
+    if (this.isDustEventOverTreeRow(event)) {
+      return;
+    }
+    const destination = this.props.sectionNode && this.props.sectionNode.url;
+    if (!isValidDustMove(dustDragSources || [], destination)) {
+      event.dataTransfer.dropEffect = 'none';
+      return;
+    }
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'move';
+    if (this.props.onDustDragOverDestination) {
+      this.props.onDustDragOverDestination(destination);
+    }
+  };
+
+  onTreePadDragLeave = (event) => {
+    if (event.currentTarget.contains(event.relatedTarget)) {
+      return;
+    }
+    if (this.props.onDustDragLeave) {
+      this.props.onDustDragLeave();
+    }
+  };
+
+  onTreePadDrop = (event) => {
+    if (this.isDustEventOverTreeRow(event)) {
+      return;
+    }
+    if (
+      ![...event.dataTransfer.types].includes(DUST_DRAG_TYPE) &&
+      !event.dataTransfer.getData(DUST_DRAG_TYPE)
+    ) {
+      return;
+    }
+    event.preventDefault();
+    let sources = [];
+    try {
+      sources = JSON.parse(event.dataTransfer.getData(DUST_DRAG_TYPE) || '[]');
+    } catch (err) {
+      sources = dustDragSources || [];
+    }
+    const destination = this.props.sectionNode && this.props.sectionNode.url;
+    if (this.props.onDustDrop) {
+      this.props.onDustDrop(sources, destination);
     }
   };
 
@@ -581,6 +787,11 @@ class Section extends Component {
     // Keep the scroll pane mounted after the first expand so scrollTop survives
     // collapse/show cycles (display:none preserves scroll position).
     const keepScrollPane = !isCollapsed || this.hasBeenExpanded;
+    const dustDragOverSectionRoot = Boolean(
+      this.props.dustDragOverUrl &&
+      this.props.sectionNode &&
+      this.props.dustDragOverUrl === this.props.sectionNode.url,
+    );
     const tree = keepScrollPane ? (
       <Tree
         style={treeStyle}
@@ -588,6 +799,13 @@ class Section extends Component {
         onToggle={this.onToggle}
         onDoubleClick={this.onDoubleClick}
         decorators={this.explorerDecorators}
+        canDragNode={this.canDragNode}
+        onNodeDragStart={this.onNodeDragStart}
+        onNodeDragEnd={this.onNodeDragEnd}
+        onNodeDragOver={this.onNodeDragOver}
+        onNodeDragLeave={this.onNodeDragLeave}
+        onNodeDrop={this.onNodeDrop}
+        dragOverUrl={this.props.dustDragOverUrl}
       />
     ) : null;
 
@@ -633,6 +851,7 @@ class Section extends Component {
           headerClickAction={this.onHeaderToggle}
           showTools={!isCollapsed && this.state.showTools}
           dragOver={this.state.dragOver}
+          dustDragOver={dustDragOverSectionRoot}
           canResize={!isCollapsed && this.props.canResize}
           onResizePointerDown={this.onResizePointerDown}
           onDragStart={this.onDragStart}
@@ -642,8 +861,20 @@ class Section extends Component {
           onDrop={this.onDrop}
         />
         {keepScrollPane ? (
-          <ScrollArea className={cx('explorer-section-tree', { 'is-collapsed-pane': isCollapsed })}>
-            {tree}
+          <ScrollArea
+            className={cx('explorer-section-tree', {
+              'is-collapsed-pane': isCollapsed,
+              'dust-drag-over-root': dustDragOverSectionRoot,
+            })}
+          >
+            <div
+              className="explorer-dust-drop-pad"
+              onDragOver={this.onTreePadDragOver}
+              onDragLeave={this.onTreePadDragLeave}
+              onDrop={this.onTreePadDrop}
+            >
+              {tree}
+            </div>
           </ScrollArea>
         ) : null}
       </div>
@@ -679,7 +910,7 @@ const fileTools = [
   },
 ];
 
-const sectionSharedProps = (props, sectionUrls, lockHeights) => ({
+const sectionSharedProps = (props, sectionUrls, lockHeights, dustHandlers) => ({
   tools: fileTools,
   category: USER_DATA_PATH,
   collapsedCategories: props.collapsedCategories,
@@ -699,11 +930,21 @@ const sectionSharedProps = (props, sectionUrls, lockHeights) => ({
   scriptDuplicate: props.scriptDuplicate,
   resourceDelete: props.resourceDelete,
   resourceRename: props.resourceRename,
+  resourceMove: props.resourceMove,
   playScriptSelect: props.playScriptSelect,
   showModal: props.showModal,
   hideModal: props.hideModal,
   activeBuffer: props.activeBuffer,
   activeNode: props.activeNode,
+  dustDragOverUrl: dustHandlers.dustDragOverUrl,
+  onDustDragStart: dustHandlers.onDustDragStart,
+  onDustDragEnd: dustHandlers.onDustDragEnd,
+  onDustNodeDragOver: dustHandlers.onDustNodeDragOver,
+  onDustNodeDragLeave: dustHandlers.onDustNodeDragLeave,
+  onDustNodeDrop: dustHandlers.onDustNodeDrop,
+  onDustDragOverDestination: dustHandlers.onDustDragOverDestination,
+  onDustDragLeave: dustHandlers.onDustDragLeave,
+  onDustDrop: dustHandlers.onDustDrop,
 });
 
 class Explorer extends Component {
@@ -713,6 +954,9 @@ class Explorer extends Component {
     // Track section URLs we have already applied the default collapse policy to.
     this.seenSectionUrls = new Set();
     this.explorerDecorators = createExplorerDecorators(() => this.onToggleDesignated);
+    this.state = {
+      dustDragOverUrl: null,
+    };
   }
 
   onToggleDesignated = (node) => {
@@ -845,6 +1089,205 @@ class Explorer extends Component {
     }
   };
 
+  canDragNode = (node) => Boolean(node && node.url && !isProtectedResource(node.url));
+
+  findLocalMoveConflicts = (sources, destination) => {
+    const destNode = findNodeByUrl(this.props.data, destination);
+    if (!destNode || !Array.isArray(destNode.children)) {
+      return [];
+    }
+    const byName = new Map(destNode.children.map((child) => [child.name, child]));
+    const conflicts = [];
+    const seen = new Set();
+    sources.forEach((source) => {
+      const sourceNode = findNodeByUrl(this.props.data, source);
+      const base = (sourceNode && sourceNode.name) || source.split('/').pop();
+      let decoded = base;
+      try {
+        decoded = decodeURIComponent(base);
+      } catch (e) {
+        decoded = base;
+      }
+      const existing = byName.get(decoded) || byName.get(base);
+      if (!existing || existing.url === source) {
+        return;
+      }
+      if (seen.has(existing.url)) {
+        return;
+      }
+      seen.add(existing.url);
+      conflicts.push({
+        name: existing.name,
+        url: existing.url,
+        isDirectory: existing.children !== undefined,
+      });
+    });
+    return conflicts;
+  };
+
+  showMoveOverwriteConfirm = (sources, destination, conflicts) => {
+    if (!this.props.showModal) {
+      return;
+    }
+    const complete = (choice) => {
+      this.props.hideModal();
+      if (choice === 'ok') {
+        this.performDustMove(sources, destination, true, conflicts);
+      }
+    };
+    const content = (
+      <ModalContent
+        message="Replace existing files?"
+        supporting="These destination entries will be overwritten."
+        buttonAction={complete}
+      >
+        <ul className="explorer-move-conflicts">
+          {conflicts.map((conflict) => (
+            <li key={conflict.url}>
+              {conflict.name}
+              {conflict.isDirectory ? ' (folder)' : ''}
+            </li>
+          ))}
+        </ul>
+      </ModalContent>
+    );
+    this.props.showModal(content);
+  };
+
+  performDustMove = (sources, destination, overwrite = false, knownConflicts = null) => {
+    if (!this.props.resourceMove || !isValidDustMove(sources, destination)) {
+      return;
+    }
+
+    if (!overwrite) {
+      const localConflicts = this.findLocalMoveConflicts(sources, destination);
+      const virtualOnly = sources.every((source) => {
+        const node = findNodeByUrl(this.props.data, source);
+        return Boolean(node && node.virtual);
+      });
+      if (virtualOnly && localConflicts.length > 0) {
+        this.showMoveOverwriteConfirm(sources, destination, localConflicts);
+        return;
+      }
+    }
+
+    const runMove = () => {
+      this.props.resourceMove(sources, destination, {
+        overwrite,
+        onConflicts: (conflicts) => {
+          const annotated = (conflicts || []).map((conflict) => {
+            const node = findNodeByUrl(this.props.data, conflict.url);
+            return {
+              ...conflict,
+              isDirectory: Boolean(node && node.children !== undefined),
+            };
+          });
+          this.showMoveOverwriteConfirm(sources, destination, annotated);
+        },
+      });
+    };
+
+    if (overwrite && knownConflicts && knownConflicts.length > 0) {
+      // Virtual sources overwrite persisted destinations via delete-then-retarget.
+      const virtualSources = sources.filter((source) => {
+        const node = findNodeByUrl(this.props.data, source);
+        return Boolean(node && node.virtual);
+      });
+      const deletes = knownConflicts.filter((conflict) =>
+        virtualSources.some((source) => {
+          const node = findNodeByUrl(this.props.data, source);
+          const name = (node && node.name) || decodeURIComponent(source.split('/').pop());
+          return name === conflict.name;
+        }),
+      );
+      if (deletes.length > 0 && this.props.resourceDelete) {
+        let pending = deletes.length;
+        deletes.forEach((conflict) => {
+          this.props.resourceDelete(conflict.url, () => {
+            pending -= 1;
+            if (pending <= 0) {
+              runMove();
+            }
+          });
+        });
+        return;
+      }
+    }
+
+    runMove();
+  };
+
+  onDustDragStart = (event, node) => {
+    const sources = sourcesForDrag(node);
+    dustDragSources = sources;
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData(DUST_DRAG_TYPE, JSON.stringify(sources));
+    event.dataTransfer.setData('text/plain', node.url || '');
+  };
+
+  onDustDragEnd = () => {
+    dustDragSources = null;
+    if (this.state.dustDragOverUrl) {
+      this.setState({ dustDragOverUrl: null });
+    }
+  };
+
+  onDustDragOverDestination = (destination, highlightUrl) => {
+    const mark = highlightUrl || destination;
+    if (this.state.dustDragOverUrl !== mark) {
+      this.setState({ dustDragOverUrl: mark });
+    }
+  };
+
+  onDustDragLeave = () => {
+    if (this.state.dustDragOverUrl) {
+      this.setState({ dustDragOverUrl: null });
+    }
+  };
+
+  onDustNodeDragOver = (event, node) => {
+    if (![...event.dataTransfer.types].includes(DUST_DRAG_TYPE)) {
+      return;
+    }
+    const destination = resolveDropDestination(node);
+    if (!isValidDustMove(dustDragSources || [], destination)) {
+      event.dataTransfer.dropEffect = 'none';
+      return;
+    }
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'move';
+    // Highlight the directory that will receive the drop (file → parent).
+    const highlightUrl = node.children !== undefined ? node.url : destination;
+    this.onDustDragOverDestination(destination, highlightUrl);
+  };
+
+  onDustNodeDragLeave = (event) => {
+    if (event.currentTarget.contains(event.relatedTarget)) {
+      return;
+    }
+    this.onDustDragLeave();
+  };
+
+  onDustNodeDrop = (event, node) => {
+    event.preventDefault();
+    let sources = [];
+    try {
+      sources = JSON.parse(event.dataTransfer.getData(DUST_DRAG_TYPE) || '[]');
+    } catch (err) {
+      sources = dustDragSources || [];
+    }
+    const destination = resolveDropDestination(node);
+    this.setState({ dustDragOverUrl: null });
+    dustDragSources = null;
+    this.performDustMove(sources, destination, false);
+  };
+
+  onDustDrop = (sources, destination) => {
+    this.setState({ dustDragOverUrl: null });
+    dustDragSources = null;
+    this.performDustMove(sources, destination, false);
+  };
+
   onLooseToggle = (node, toggled) => {
     this.props.explorerActiveNode(node);
     if (node.children) {
@@ -919,7 +1362,18 @@ class Explorer extends Component {
       (n) => !(this.props.collapsedCategories && this.props.collapsedCategories.has(n.url)),
     ).length;
     const lockHeights = expandedCount >= 2;
-    const shared = sectionSharedProps(this.props, sectionUrls, lockHeights);
+    const dustHandlers = {
+      dustDragOverUrl: this.state.dustDragOverUrl,
+      onDustDragStart: this.onDustDragStart,
+      onDustDragEnd: this.onDustDragEnd,
+      onDustNodeDragOver: this.onDustNodeDragOver,
+      onDustNodeDragLeave: this.onDustNodeDragLeave,
+      onDustNodeDrop: this.onDustNodeDrop,
+      onDustDragOverDestination: this.onDustDragOverDestination,
+      onDustDragLeave: this.onDustDragLeave,
+      onDustDrop: this.onDustDrop,
+    };
+    const shared = sectionSharedProps(this.props, sectionUrls, lockHeights, dustHandlers);
 
     let lastExpandedName;
     for (let i = sectionNodes.length - 1; i >= 0; i -= 1) {
@@ -951,6 +1405,13 @@ class Explorer extends Component {
               onToggle={this.onLooseToggle}
               onDoubleClick={this.onLooseDoubleClick}
               decorators={this.explorerDecorators}
+              canDragNode={this.canDragNode}
+              onNodeDragStart={this.onDustDragStart}
+              onNodeDragEnd={this.onDustDragEnd}
+              onNodeDragOver={this.onDustNodeDragOver}
+              onNodeDragLeave={this.onDustNodeDragLeave}
+              onNodeDrop={this.onDustNodeDrop}
+              dragOverUrl={this.state.dustDragOverUrl}
             />
           </ScrollArea>
         ) : null}
