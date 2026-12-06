@@ -4,6 +4,7 @@ const Io = std.Io;
 const log = std.log.scoped(.server);
 const config = @import("../common/config.zig");
 const catalog = @import("../catalog.zig");
+const fsx = @import("../common/fsx.zig");
 const respond = @import("respond.zig");
 const static = @import("static.zig");
 const handlers = @import("handlers.zig");
@@ -149,6 +150,17 @@ fn apiVersion(app: *App, _: *httpz.Request, res: *httpz.Response) !void {
     try respond.value(res, .ok, .{ .api = "maiden", .version = app.version });
 }
 
+fn deviceStats(app: *App, _: *httpz.Request, res: *httpz.Response) !void {
+    const stats = fsx.volumeStats(app.cfg.dust_path) catch {
+        try respond.err(res, .internal_server_error, "failed reading device stats");
+        return;
+    };
+    try respond.value(res, .ok, .{
+        .bytes_available = stats.bytes_available,
+        .bytes_total = stats.bytes_total,
+    });
+}
+
 fn registerRoutes(router: anytype) void {
     // Root redirect
     router.all("/", methodNotAllowed, .{});
@@ -169,6 +181,10 @@ fn registerRoutes(router: anytype) void {
     // API version
     router.all("/api/v1", methodNotAllowed, .{});
     router.get("/api/v1", apiVersion, .{});
+
+    // Device storage stats for the dust volume
+    router.all("/api/v1/device", methodNotAllowed, .{});
+    router.get("/api/v1/device", deviceStats, .{});
 
     // Dust — exact /move before the /* wildcard so POST is not treated as a dust path
     router.all("/api/v1/dust/move", methodNotAllowed, .{});

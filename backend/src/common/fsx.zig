@@ -214,6 +214,28 @@ pub fn deinitCaches() void {
     }
 }
 
+pub const VolumeStats = struct {
+    bytes_available: u64,
+    bytes_total: u64,
+};
+
+extern fn maiden_volume_stats(path: [*:0]const u8, bytes_available: *u64, bytes_total: *u64) c_int;
+
+/// Free and total bytes for the filesystem that holds `path` (POSIX `statvfs`).
+pub fn volumeStats(path: []const u8) !VolumeStats {
+    var path_buf: [std.fs.max_path_bytes]u8 = undefined;
+    if (path.len >= path_buf.len) return error.NameTooLong;
+    @memcpy(path_buf[0..path.len], path);
+    path_buf[path.len] = 0;
+
+    var available: u64 = 0;
+    var total: u64 = 0;
+    if (maiden_volume_stats(@ptrCast(&path_buf), &available, &total) != 0) {
+        return error.Unexpected;
+    }
+    return .{ .bytes_available = available, .bytes_total = total };
+}
+
 /// `name` with one leading slash removed, or `error.BadPath` when it contains NUL or a `..` component.
 /// The result aliases `name` or a suffix of it.
 pub fn relativeInside(name: []const u8) error{BadPath}![]const u8 {

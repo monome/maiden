@@ -22,6 +22,8 @@ security: []
 tags:
   - name: info
     description: api version and build information
+  - name: device
+    description: host device storage information for the dust volume
   - name: dust
     description: file and directory operations below the dust root (scripts, audio, data)
   - name: unit
@@ -49,6 +51,30 @@ paths:
                 $ref: "#/components/schemas/ApiInfo"
         "405":
           $ref: "#/components/responses/MethodNotAllowed"
+
+  /api/v1/device:
+    get:
+      tags: [device]
+      operationId: getDeviceStats
+      summary: storage stats for the dust volume
+      description: |
+        returns free and total bytes for the filesystem that holds the dust
+        data directory. used by clients to reject oversized uploads before
+        writing files.
+      responses:
+        "200":
+          description: device storage stats
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeviceStats"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "500":
+          $ref: "#/components/responses/InternalError"
 
   /api/v1/dust:
     get:
@@ -131,6 +157,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "412":
           $ref: "#/components/responses/PreconditionFailed"
+        "507":
+          $ref: "#/components/responses/InsufficientStorage"
         "500":
           $ref: "#/components/responses/InternalError"
         "405":
@@ -355,6 +383,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "412":
           $ref: "#/components/responses/PreconditionFailed"
+        "507":
+          $ref: "#/components/responses/InsufficientStorage"
         "500":
           $ref: "#/components/responses/InternalError"
         "405":
@@ -805,6 +835,17 @@ components:
             $ref: "#/components/schemas/Error"
           example:
             error: file has been modified
+    InsufficientStorage:
+      description: content-length exceeds free space on the dust volume
+      headers:
+        Cache-Control:
+          $ref: "#/components/headers/NoStore"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error: not enough space
     InternalError:
       description: server error
       headers:
@@ -913,6 +954,21 @@ components:
         version:
           type: string
           description: process build version string
+
+    DeviceStats:
+      type: object
+      required: [bytes_available, bytes_total]
+      properties:
+        bytes_available:
+          type: integer
+          format: int64
+          minimum: 0
+          description: free bytes available to a non-privileged writer (`f_bavail * f_frsize`)
+        bytes_total:
+          type: integer
+          format: int64
+          minimum: 0
+          description: total filesystem capacity (`f_blocks * f_frsize`)
 
     DustEntry:
       type: object

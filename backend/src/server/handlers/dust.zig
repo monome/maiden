@@ -115,6 +115,17 @@ pub fn put(app: *App, req: *httpz.Request, res: *httpz.Response) !void {
         return;
     }
 
+    if (req.header("content-length")) |raw_len| {
+        if (std.fmt.parseInt(u64, raw_len, 10)) |content_length| {
+            if (fsx.volumeStats(app.cfg.dust_path)) |stats| {
+                if (content_length > stats.bytes_available) {
+                    try respond.err(res, .insufficient_storage, "not enough space");
+                    return;
+                }
+            } else |_| {}
+        } else |_| {}
+    }
+
     const content_type = if (req.header("content-type")) |ct| try res.arena.dupe(u8, ct) else null;
     if (std.fs.path.dirname(abs)) |dir| {
         fsx.makePath(dir) catch |e| {

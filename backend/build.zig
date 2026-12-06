@@ -53,6 +53,10 @@ pub fn build(b: *std.Build) void {
             .{ .name = "httpz", .module = httpz_mod },
         },
     });
+    root_mod.addCSourceFile(.{
+        .file = b.path("src/common/volume_stats.c"),
+        .flags = &.{},
+    });
 
     const exe = b.addExecutable(.{
         .name = "maiden",
