@@ -3,12 +3,15 @@ const httpz = @import("httpz");
 const dust = @import("../../project/dust.zig");
 const fsx = @import("../../common/fsx.zig");
 const urlx = @import("../../common/urlx.zig");
+const zip_stream = @import("../../common/zip_stream.zig");
 const respond = @import("../respond.zig");
 const static = @import("../static.zig");
 const server = @import("../server.zig");
 
 const App = server.App;
 const log = std.log.scoped(.server);
+
+const zip_chunk_size: usize = 64 * 1024;
 
 var save_seq: std.atomic.Value(u32) = .init(0);
 
@@ -404,6 +407,190 @@ pub fn move(app: *App, req: *httpz.Request, res: *httpz.Response) !void {
     }
 
     try respond.value(res, .ok, .{ .moves = moves.items });
+}
+
+/// GET /api/v1/dust/download?url=/api/v1/dust/...&zip=0|1
+///
+/// `zip=true` archives the resource. `zip=false` sends a single file as-is.
+/// Directories always require `zip=true` (a directory cannot be sent raw).
+pub fn download(app: *App, req: *httpz.Request, res: *httpz.Response) !void {
+    const qs = try req.query();
+    const url = qs.get("url") orelse {
+        try respond.err(res, .bad_request, "missing url");
+        return;
+    };
+    const want_zip = parseBoolQuery(qs.get("zip")) catch {
+        try respond.err(res, .bad_request, "invalid zip parameter");
+        return;
+    };
+    const rel = apiUrlToDustRel(res.arena, url) catch {
+        try respond.err(res, .bad_request, "invalid path");
+        return;
+    };
+    const abs = dust.devicePath(res.arena, app.cfg.dust_path, rel) catch |e| switch (e) {
+        error.BadPath => {
+            try respond.err(res, .bad_request, "invalid path");
+            return;
+        },
+        else => return e,
+    };
+    const st = fsx.statFile(abs) catch {
+        try respond.notFound(req, res, "file does not exist");
+        return;
+    };
+
+    const norm = normalizeRel(rel);
+    const base = if (norm.len == 0) "dust" else std.fs.path.basename(norm);
+    const safe_base = stripQuotes(base);
+
+    if (st.kind == .file and !want_zip) {
+        const disposition = try std.fmt.allocPrint(res.arena, "attachment; filename=\"{s}\"", .{safe_base});
+        try res.headerOpts("Content-Disposition", disposition, .{ .dupe_value = true });
+        try static.sendPath(req, res, abs, true);
+        return;
+    }
+
+    if (st.kind != .file and st.kind != .directory) {
+        try respond.err(res, .bad_request, "not a file or directory");
+        return;
+    }
+    if (st.kind == .directory and !want_zip) {
+        try respond.err(res, .bad_request, "directory download requires zip=true");
+        return;
+    }
+
+    const zip_name = try std.fmt.allocPrint(res.arena, "{s}.zip", .{safe_base});
+    const disposition = try std.fmt.allocPrint(res.arena, "attachment; filename=\"{s}\"", .{zip_name});
+
+    res.setStatus(.ok);
+    res.header("Cache-Control", "no-store");
+    res.header("Content-Type", "application/zip");
+    try res.headerOpts("Content-Disposition", disposition, .{ .dupe_value = true });
+
+    var chunk_ctx: ChunkCtx = .{ .res = res };
+    var zw = zip_stream.Writer.init(app.allocator, &chunk_ctx, chunkWrite);
+    defer zw.deinit();
+
+    const zip_err = if (st.kind == .directory)
+        streamDirZip(&zw, abs, "")
+    else
+        streamFileZip(&zw, abs, safe_base);
+    zip_err catch |e| {
+        log.err("download zip {s}: {s}", .{ abs, @errorName(e) });
+        if (!res.chunked) {
+            const msg: []const u8 = switch (e) {
+                error.ZipMemoryLimit => "archive too large to stream",
+                else => @errorName(e),
+            };
+            try respond.err(res, .internal_server_error, msg);
+        }
+        return;
+    };
+
+    zw.finish() catch |e| {
+        log.err("download zip finish {s}: {s}", .{ abs, @errorName(e) });
+        return;
+    };
+}
+
+/// Parse a boolean query value. Missing → false. Accepts 1/0, true/false, yes/no (case-insensitive).
+fn parseBoolQuery(raw: ?[]const u8) error{InvalidBool}!bool {
+    const v = raw orelse return false;
+    if (std.ascii.eqlIgnoreCase(v, "1") or std.ascii.eqlIgnoreCase(v, "true") or std.ascii.eqlIgnoreCase(v, "yes")) {
+        return true;
+    }
+    if (std.ascii.eqlIgnoreCase(v, "0") or std.ascii.eqlIgnoreCase(v, "false") or std.ascii.eqlIgnoreCase(v, "no")) {
+        return false;
+    }
+    return error.InvalidBool;
+}
+
+const ChunkCtx = struct {
+    res: *httpz.Response,
+};
+
+fn chunkWrite(ctx: *anyopaque, bytes: []const u8) anyerror!void {
+    const self: *ChunkCtx = @ptrCast(@alignCast(ctx));
+    try self.res.chunk(bytes);
+}
+
+fn stripQuotes(base: []const u8) []const u8 {
+    var name = base;
+    while (name.len > 0 and (name[0] == '"' or name[0] == '\'')) name = name[1..];
+    while (name.len > 0 and (name[name.len - 1] == '"' or name[name.len - 1] == '\'')) {
+        name = name[0 .. name.len - 1];
+    }
+    if (name.len == 0) return "download";
+    return name;
+}
+
+fn streamFileZip(zw: *zip_stream.Writer, abs: []const u8, entry_name: []const u8) !void {
+    if (!zip_stream.isSafeEntryName(entry_name)) return error.ZipUnsafeName;
+    try zw.beginFile(entry_name);
+    // On failure, Writer.deinit frees the open entry; finish is not called.
+
+    const file = try fsx.openFile(abs);
+    defer fsx.closeFile(file);
+    var buf: [zip_chunk_size]u8 = undefined;
+    var offset: u64 = 0;
+    while (true) {
+        const n = file.readPositionalAll(fsx.io, &buf, offset) catch |e| return e;
+        if (n == 0) break;
+        try zw.write(buf[0..n]);
+        offset += n;
+    }
+    try zw.endEntry();
+}
+
+fn streamDirZip(zw: *zip_stream.Writer, abs_dir: []const u8, prefix: []const u8) !void {
+    var dir = try fsx.openDirIterate(abs_dir);
+    defer fsx.closeDir(dir);
+
+    var names: std.ArrayListUnmanaged([]const u8) = .empty;
+    defer {
+        for (names.items) |n| zw.allocator.free(n);
+        names.deinit(zw.allocator);
+    }
+
+    var it = dir.iterate();
+    while (try fsx.dirNext(&it)) |entry| {
+        // Include dotfiles; skip only `.` and `..`.
+        if (std.mem.eql(u8, entry.name, ".") or std.mem.eql(u8, entry.name, "..")) continue;
+        // Do not follow symlinks: only regular files and directories.
+        if (entry.kind != .file and entry.kind != .directory) continue;
+        try names.append(zw.allocator, try zw.allocator.dupe(u8, entry.name));
+    }
+    std.mem.sort([]const u8, names.items, {}, struct {
+        fn less(_: void, a: []const u8, b: []const u8) bool {
+            return std.mem.lessThan(u8, a, b);
+        }
+    }.less);
+
+    var emitted = false;
+    for (names.items) |name| {
+        const child_abs = try std.fs.path.join(zw.allocator, &.{ abs_dir, name });
+        defer zw.allocator.free(child_abs);
+        const entry_name = if (prefix.len == 0)
+            try zw.allocator.dupe(u8, name)
+        else
+            try std.fmt.allocPrint(zw.allocator, "{s}/{s}", .{ prefix, name });
+        defer zw.allocator.free(entry_name);
+
+        const st = fsx.statFile(child_abs) catch continue;
+        if (st.kind == .sym_link) continue;
+        if (st.kind == .directory) {
+            try streamDirZip(zw, child_abs, entry_name);
+            emitted = true;
+        } else if (st.kind == .file) {
+            if (!zip_stream.isSafeEntryName(entry_name)) continue;
+            try streamFileZip(zw, child_abs, entry_name);
+            emitted = true;
+        }
+    }
+
+    if (!emitted and prefix.len > 0) {
+        try zw.addDirectory(prefix);
+    }
 }
 
 /// DELETE /api/v1/dust and /api/v1/dust/*

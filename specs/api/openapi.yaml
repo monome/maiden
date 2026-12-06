@@ -259,6 +259,64 @@ paths:
         "405":
           $ref: "#/components/responses/MethodNotAllowed"
 
+  /api/v1/dust/download:
+    get:
+      tags: [dust]
+      operationId: downloadDust
+      summary: download a dust file or directory
+      description: |
+        Downloads the dust resource identified by `url`.
+
+        `zip` selects the transfer shape for files: `zip=false` (default) sends
+        the file as-is with `Content-Disposition: attachment` and its sniffed
+        MIME type; `zip=true` wraps it in a one-entry streamed ZIP. Directories
+        always require `zip=true` and are walked recursively (store method,
+        chunked transfer; dotfiles included; symlinks not followed). The zip is
+        not written to the dust volume and is not held whole in memory.
+      parameters:
+        - name: url
+          in: query
+          required: true
+          description: absolute dust API path, e.g. `/api/v1/dust/code/awake`
+          schema:
+            type: string
+        - name: zip
+          in: query
+          required: false
+          description: |
+            When true, archive the response. When false (default), send a single
+            file without archiving. Directory downloads must use `zip=true`.
+          schema:
+            type: boolean
+            default: false
+      responses:
+        "200":
+          description: file bytes or zip archive stream
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+            Content-Disposition:
+              description: attachment filename derived from the resource basename (`.zip` when archived)
+              schema:
+                type: string
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+            application/zip:
+              schema:
+                type: string
+                format: binary
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+
   /api/v1/dust/{path}:
     parameters:
       - $ref: "#/components/parameters/DustPath"
