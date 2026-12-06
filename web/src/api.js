@@ -110,6 +110,19 @@ class API {
     }).then(cb);
   }
 
+  static moveResources(sources, destination, options = {}) {
+    return fetch(apiPath('dust/move'), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        sources,
+        destination,
+        overwrite: Boolean(options.overwrite),
+      }),
+      cache: 'no-store',
+    });
+  }
+
   static createFolder(resource, cb) {
     const url = new URL(resource, document.location.origin);
     url.searchParams.append('kind', 'directory');

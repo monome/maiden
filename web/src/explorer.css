@@ -83,6 +83,37 @@
   background-color: var(--neutral-surface-selected);
 }
 
+.explorer-header.dust-drag-over,
+.explorer-tree-row.dust-drag-over {
+  background-color: var(--neutral-surface-selected);
+  outline: 1px solid var(--neutral-medium-default);
+  outline-offset: -1px;
+}
+
+.explorer-section-tree.dust-drag-over-root {
+  background-color: var(--neutral-surface-selected);
+}
+
+.explorer-section-tree .scroll-area-content {
+  min-height: 100%;
+}
+
+.explorer-dust-drop-pad {
+  box-sizing: border-box;
+  min-height: 100%;
+}
+
+.explorer-move-conflicts {
+  margin: 0 0 1em;
+  padding-left: 1.25em;
+  max-height: 12em;
+  overflow: auto;
+}
+
+.explorer-move-conflicts li {
+  margin: 0.25em 0;
+}
+
 .explorer-section.is-resizing {
   cursor: row-resize;
 }

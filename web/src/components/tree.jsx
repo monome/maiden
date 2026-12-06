@@ -1,4 +1,5 @@
 import React, { Component } from 'react';
+import cx from 'classname';
 
 import './tree.css';
 
@@ -58,7 +59,21 @@ const Header = ({ node, style }) => (
 
 class Container extends Component {
   render() {
-    const { style, decorators, terminal, onClick, onDoubleClick, node } = this.props;
+    const {
+      style,
+      decorators,
+      terminal,
+      onClick,
+      onDoubleClick,
+      node,
+      draggable,
+      onDragStart,
+      onDragEnd,
+      onDragOver,
+      onDragLeave,
+      onDrop,
+      dragOver,
+    } = this.props;
     const ToggleDecorator = decorators.Toggle;
     const HeaderDecorator = decorators.Header;
     const rowStyle = {
@@ -68,7 +83,19 @@ class Container extends Component {
     };
 
     return (
-      <div onClick={onClick} onDoubleClick={onDoubleClick} style={rowStyle} role="presentation">
+      <div
+        className={cx('explorer-tree-row', { 'dust-drag-over': dragOver })}
+        onClick={onClick}
+        onDoubleClick={onDoubleClick}
+        style={rowStyle}
+        role="presentation"
+        draggable={Boolean(draggable)}
+        onDragStart={onDragStart}
+        onDragEnd={onDragEnd}
+        onDragOver={onDragOver}
+        onDragLeave={onDragLeave}
+        onDrop={onDrop}
+      >
         {!terminal ? (
           <span className="explorer-tree-toggle">
             <ToggleDecorator style={style.toggle} toggled={!!node.toggled} />
@@ -90,8 +117,13 @@ export const decorators = {
 };
 
 class TreeNode extends Component {
+  dragMoved = false;
+
   onClick = () => {
     const { node, onToggle } = this.props;
+    if (this.dragMoved) {
+      return;
+    }
     if (onToggle) {
       onToggle(node, !node.toggled);
     }
@@ -104,12 +136,68 @@ class TreeNode extends Component {
     }
   };
 
+  onDragStart = (event) => {
+    const { node, onNodeDragStart, canDragNode } = this.props;
+    if (canDragNode && !canDragNode(node)) {
+      event.preventDefault();
+      return;
+    }
+    this.dragMoved = true;
+    if (onNodeDragStart) {
+      onNodeDragStart(event, node);
+    }
+  };
+
+  onDragEnd = (event) => {
+    const { node, onNodeDragEnd } = this.props;
+    if (onNodeDragEnd) {
+      onNodeDragEnd(event, node);
+    }
+    window.setTimeout(() => {
+      this.dragMoved = false;
+    }, 0);
+  };
+
+  onDragOver = (event) => {
+    const { node, onNodeDragOver } = this.props;
+    if (onNodeDragOver) {
+      onNodeDragOver(event, node);
+      // Keep the section empty-pad handler from also claiming this drop.
+      event.stopPropagation();
+    }
+  };
+
+  onDragLeave = (event) => {
+    const { node, onNodeDragLeave } = this.props;
+    if (onNodeDragLeave) {
+      onNodeDragLeave(event, node);
+      event.stopPropagation();
+    }
+  };
+
+  onDrop = (event) => {
+    const { node, onNodeDrop } = this.props;
+    if (onNodeDrop) {
+      onNodeDrop(event, node);
+      event.stopPropagation();
+    }
+  };
+
   render() {
-    const { node, style, decorators: propsDecorators, onToggle, onDoubleClick } = this.props;
+    const {
+      node,
+      style,
+      decorators: propsDecorators,
+      onToggle,
+      onDoubleClick,
+      canDragNode,
+      dragOverUrl,
+    } = this.props;
     const nodeDecorators = { ...propsDecorators, ...(node.decorators || {}) };
     const terminal = !node.children;
     const headerStyle = { ...style, container: style.container };
     const NodeContainer = nodeDecorators.Container;
+    const draggable = !canDragNode || canDragNode(node);
 
     return (
       <li style={style.base}>
@@ -120,6 +208,13 @@ class TreeNode extends Component {
           onDoubleClick={this.onDoubleClick}
           style={headerStyle}
           terminal={terminal}
+          draggable={draggable}
+          onDragStart={this.onDragStart}
+          onDragEnd={this.onDragEnd}
+          onDragOver={this.onDragOver}
+          onDragLeave={this.onDragLeave}
+          onDrop={this.onDrop}
+          dragOver={Boolean(dragOverUrl && dragOverUrl === node.url)}
         />
         {node.toggled ? this.renderChildren(nodeDecorators, onToggle, onDoubleClick) : null}
       </li>
@@ -127,7 +222,18 @@ class TreeNode extends Component {
   }
 
   renderChildren(nodeDecorators, onToggle, onDoubleClick) {
-    const { node, style, decorators: propsDecorators } = this.props;
+    const {
+      node,
+      style,
+      decorators: propsDecorators,
+      onNodeDragStart,
+      onNodeDragEnd,
+      onNodeDragOver,
+      onNodeDragLeave,
+      onNodeDrop,
+      canDragNode,
+      dragOverUrl,
+    } = this.props;
     const LoadingDecorator = nodeDecorators.Loading;
 
     if (node.loading) {
@@ -154,6 +260,13 @@ class TreeNode extends Component {
             node={child}
             onToggle={onToggle}
             onDoubleClick={onDoubleClick}
+            onNodeDragStart={onNodeDragStart}
+            onNodeDragEnd={onNodeDragEnd}
+            onNodeDragOver={onNodeDragOver}
+            onNodeDragLeave={onNodeDragLeave}
+            onNodeDrop={onNodeDrop}
+            canDragNode={canDragNode}
+            dragOverUrl={dragOverUrl}
             style={style}
           />
         ))}
@@ -170,6 +283,13 @@ class Tree extends Component {
       onDoubleClick,
       style,
       decorators: propsDecorators,
+      onNodeDragStart,
+      onNodeDragEnd,
+      onNodeDragOver,
+      onNodeDragLeave,
+      onNodeDrop,
+      canDragNode,
+      dragOverUrl,
     } = this.props;
     const data = Array.isArray(propsData) ? propsData : [propsData];
     const treeDecorators = propsDecorators || decorators;
@@ -183,6 +303,13 @@ class Tree extends Component {
             node={node}
             onToggle={onToggle}
             onDoubleClick={onDoubleClick}
+            onNodeDragStart={onNodeDragStart}
+            onNodeDragEnd={onNodeDragEnd}
+            onNodeDragOver={onNodeDragOver}
+            onNodeDragLeave={onNodeDragLeave}
+            onNodeDrop={onNodeDrop}
+            canDragNode={canDragNode}
+            dragOverUrl={dragOverUrl}
             style={style.tree.node}
           />
         ))}

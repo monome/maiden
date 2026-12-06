@@ -183,6 +183,54 @@ paths:
         "405":
           $ref: "#/components/responses/MethodNotAllowed"
 
+  /api/v1/dust/move:
+    post:
+      tags: [dust]
+      operationId: moveDust
+      summary: move files or directories into a destination directory
+      description: |
+        relocates one or more dust resources into `destination`, keeping each
+        basename. nested sources under another source are collapsed so only the
+        ancestor is moved. sources already in the destination are skipped.
+
+        when a destination basename already exists and `overwrite` is false
+        (the default), returns `409` with `conflicts` and renames nothing.
+        with `overwrite` true, each conflicting destination entry is deleted
+        before the rename.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DustMoveRequest"
+      responses:
+        "200":
+          description: moved; body lists each relocated resource
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DustMoveResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: destination basename collision; nothing moved
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DustMoveConflicts"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+
   /api/v1/dust/{path}:
     parameters:
       - $ref: "#/components/parameters/DustPath"
@@ -912,6 +960,58 @@ components:
         name:
           type: string
           description: new basename within the same parent directory
+
+    DustMoveRequest:
+      type: object
+      required: [sources, destination]
+      properties:
+        sources:
+          type: array
+          minItems: 1
+          items:
+            type: string
+            description: absolute api url under `/api/v1/dust`
+        destination:
+          type: string
+          description: absolute api url of the destination directory
+        overwrite:
+          type: boolean
+          default: false
+          description: when true, delete conflicting destination entries before renaming
+
+    DustMoveResult:
+      type: object
+      required: [moves]
+      properties:
+        moves:
+          type: array
+          items:
+            type: object
+            required: [from, url]
+            properties:
+              from:
+                type: string
+                description: absolute api url before the move
+              url:
+                type: string
+                description: absolute api url after the move
+
+    DustMoveConflicts:
+      type: object
+      required: [conflicts]
+      properties:
+        conflicts:
+          type: array
+          items:
+            type: object
+            required: [name, url]
+            properties:
+              name:
+                type: string
+                description: basename that already exists in the destination
+              url:
+                type: string
+                description: absolute api url of the existing destination entry
 
     CatalogSummary:
       type: object

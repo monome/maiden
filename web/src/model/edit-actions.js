@@ -41,6 +41,10 @@ export const RESOURCE_RENAME_REQUEST = 'RESOURCE_RENAME_REQUEST';
 export const RESOURCE_RENAME_SUCCESS = 'RESOURCE_RENAME_SUCCESS';
 export const RESOURCE_RENAME_FAILURE = 'RESOURCE_RENAME_FAILURE';
 
+export const RESOURCE_MOVE_REQUEST = 'RESOURCE_MOVE_REQUEST';
+export const RESOURCE_MOVE_SUCCESS = 'RESOURCE_MOVE_SUCCESS';
+export const RESOURCE_MOVE_FAILURE = 'RESOURCE_MOVE_FAILURE';
+
 export const RESOURCE_DELETE_REQUEST = 'RESOURCE_DELETE_REQUEST';
 export const RESOURCE_DELETE_SUCCESS = 'RESOURCE_DELETE_SUCCESS';
 export const RESOURCE_DELETE_FAILURE = 'RESOURCE_DELETE_FAILURE';
@@ -182,6 +186,25 @@ export const resourceRenameFailure = (resource, name, error) => ({
   type: RESOURCE_RENAME_FAILURE,
   resource,
   name,
+  error,
+});
+
+export const resourceMoveRequest = (sources, destination, overwrite) => ({
+  type: RESOURCE_MOVE_REQUEST,
+  sources,
+  destination,
+  overwrite,
+});
+
+export const resourceMoveSuccess = (moves) => ({
+  type: RESOURCE_MOVE_SUCCESS,
+  moves,
+});
+
+export const resourceMoveFailure = (sources, destination, error) => ({
+  type: RESOURCE_MOVE_FAILURE,
+  sources,
+  destination,
   error,
 });
 
@@ -560,6 +583,75 @@ export const resourceRename = (resource, name, virtual) => (dispatch) => {
     });
   }
 };
+
+export const resourceMove =
+  (sources, destination, options = {}) =>
+  (dispatch, getState) => {
+    const sourceList = (sources || []).filter(Boolean);
+    if (sourceList.length === 0 || !destination) {
+      return Promise.resolve({ ok: false });
+    }
+
+    const overwrite = Boolean(options.overwrite);
+    dispatch(resourceMoveRequest(sourceList, destination, overwrite));
+
+    const { buffers, rootNodes } = getState().edit;
+    const persisted = [];
+    const virtualMoves = [];
+
+    sourceList.forEach((resource) => {
+      const buffer = buffers.get(resource);
+      const node = nodeForResource(rootNodes, resource);
+      const isVirtual = Boolean((buffer && buffer.get('virtual')) || (node && node.get('virtual')));
+      if (isVirtual) {
+        const name = (node && node.get('name')) || resourceBasename(resource);
+        virtualMoves.push({
+          from: resource,
+          url: api.childResourceForName(name, destination),
+        });
+      } else {
+        persisted.push(resource);
+      }
+    });
+
+    const finishWithMoves = (serverMoves) => {
+      const moves = [...(serverMoves || []), ...virtualMoves];
+      if (moves.length > 0) {
+        dispatch(resourceMoveSuccess(moves));
+      }
+      return { ok: true, moves };
+    };
+
+    if (persisted.length === 0) {
+      return Promise.resolve(finishWithMoves([]));
+    }
+
+    return api
+      .moveResources(persisted, destination, { overwrite })
+      .then(async (response) => {
+        let data = {};
+        try {
+          data = await response.json();
+        } catch (e) {
+          data = {};
+        }
+        if (response.status === 409 && Array.isArray(data.conflicts)) {
+          if (typeof options.onConflicts === 'function') {
+            options.onConflicts(data.conflicts);
+          }
+          return { ok: false, conflicts: data.conflicts };
+        }
+        if (!response.ok) {
+          dispatch(resourceMoveFailure(sourceList, destination, data.error));
+          return { ok: false, error: data.error };
+        }
+        return finishWithMoves(data.moves || []);
+      })
+      .catch((error) => {
+        dispatch(resourceMoveFailure(sourceList, destination, error));
+        return { ok: false, error };
+      });
+  };
 
 export const directoryCreate = (resource, name, category) => (dispatch) => {
   dispatch(directoryCreateRequest(resource, name, category));

@@ -111,6 +111,154 @@ describe('dust api', () => {
     });
   });
 
+  describe('move', () => {
+    const dustUrl = (relative) => `/api/v1/dust/${relative}`;
+
+    const postMove = (sources, destination, overwrite) =>
+      request('/api/v1/dust/move', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          sources,
+          destination,
+          ...(overwrite === undefined ? {} : { overwrite }),
+        }),
+      });
+
+    it('moves a file into another directory', async () => {
+      const srcDir = ws.path('move-src');
+      const destDir = ws.path('move-dest');
+      await ensureDir(srcDir);
+      await ensureDir(destDir);
+      const file = `${srcDir}/reloc.txt`;
+      await writeFile(file, 'moved body\n', 'reloc.txt');
+
+      const { status, body } = await postMove([dustUrl(file)], dustUrl(destDir));
+      expect(status).toBe(200);
+      expect(body.moves).toHaveLength(1);
+      expect(body.moves[0].from).toBe(dustUrl(file));
+      expect(body.moves[0].url).toBe(dustUrl(`${destDir}/reloc.txt`));
+
+      expect((await json(dustUrl(file))).status).toBe(404);
+      const got = await request(dustUrl(`${destDir}/reloc.txt`));
+      expect(got.status).toBe(200);
+      expect(got.body).toBe('moved body\n');
+    });
+
+    it('moves a directory and keeps nested files readable', async () => {
+      const srcDir = ws.path('dir-move-src');
+      const destDir = ws.path('dir-move-dest');
+      await ensureDir(srcDir);
+      await ensureDir(destDir);
+      const nestedDir = `${srcDir}/project`;
+      await ensureDir(nestedDir);
+      await writeFile(`${nestedDir}/main.lua`, '-- main\n', 'main.lua');
+
+      const { status, body } = await postMove([dustUrl(nestedDir)], dustUrl(destDir));
+      expect(status).toBe(200);
+      expect(body.moves).toEqual([
+        { from: dustUrl(nestedDir), url: dustUrl(`${destDir}/project`) },
+      ]);
+
+      const got = await request(dustUrl(`${destDir}/project/main.lua`));
+      expect(got.status).toBe(200);
+      expect(got.body).toBe('-- main\n');
+      expect((await json(dustUrl(nestedDir))).status).toBe(404);
+    });
+
+    it('moves multiple sources in one request', async () => {
+      const srcDir = ws.path('batch-src');
+      const destDir = ws.path('batch-dest');
+      await ensureDir(srcDir);
+      await ensureDir(destDir);
+      await writeFile(`${srcDir}/one.txt`, '1\n', 'one.txt');
+      await writeFile(`${srcDir}/two.txt`, '2\n', 'two.txt');
+
+      const { status, body } = await postMove(
+        [dustUrl(`${srcDir}/one.txt`), dustUrl(`${srcDir}/two.txt`)],
+        dustUrl(destDir),
+      );
+      expect(status).toBe(200);
+      expect(body.moves).toHaveLength(2);
+      expect(body.moves.map((m) => m.url).sort()).toEqual(
+        [dustUrl(`${destDir}/one.txt`), dustUrl(`${destDir}/two.txt`)].sort(),
+      );
+    });
+
+    it('returns 409 with conflicts and leaves files in place', async () => {
+      const srcDir = ws.path('conflict-src');
+      const destDir = ws.path('conflict-dest');
+      await ensureDir(srcDir);
+      await ensureDir(destDir);
+      await writeFile(`${srcDir}/same.txt`, 'incoming\n', 'same.txt');
+      await writeFile(`${destDir}/same.txt`, 'existing\n', 'same.txt');
+
+      const { status, body } = await postMove(
+        [dustUrl(`${srcDir}/same.txt`)],
+        dustUrl(destDir),
+        false,
+      );
+      expect(status).toBe(409);
+      expect(body.conflicts).toEqual([{ name: 'same.txt', url: dustUrl(`${destDir}/same.txt`) }]);
+
+      expect((await request(dustUrl(`${srcDir}/same.txt`))).body).toBe('incoming\n');
+      expect((await request(dustUrl(`${destDir}/same.txt`))).body).toBe('existing\n');
+    });
+
+    it('overwrite true replaces a conflicting destination file', async () => {
+      const srcDir = ws.path('overwrite-src');
+      const destDir = ws.path('overwrite-dest');
+      await ensureDir(srcDir);
+      await ensureDir(destDir);
+      await writeFile(`${srcDir}/same.txt`, 'incoming\n', 'same.txt');
+      await writeFile(`${destDir}/same.txt`, 'existing\n', 'same.txt');
+
+      const conflicted = await postMove([dustUrl(`${srcDir}/same.txt`)], dustUrl(destDir), false);
+      expect(conflicted.status).toBe(409);
+
+      const { status, body } = await postMove(
+        [dustUrl(`${srcDir}/same.txt`)],
+        dustUrl(destDir),
+        true,
+      );
+      expect(status).toBe(200);
+      expect(body.moves).toEqual([
+        { from: dustUrl(`${srcDir}/same.txt`), url: dustUrl(`${destDir}/same.txt`) },
+      ]);
+      expect((await json(dustUrl(`${srcDir}/same.txt`))).status).toBe(404);
+      expect((await request(dustUrl(`${destDir}/same.txt`))).body).toBe('incoming\n');
+    });
+
+    it('rejects moving into itself', async () => {
+      const dir = ws.path('self-move');
+      await ensureDir(dir);
+      await ensureDir(`${dir}/child`);
+
+      const { status, body } = await postMove([dustUrl(dir)], dustUrl(`${dir}/child`));
+      expect(status).toBe(400);
+      expect(body.error).toMatch(/itself/);
+    });
+
+    it('rejects a protected source', async () => {
+      const destDir = ws.path('protected-dest');
+      await ensureDir(destDir);
+      const { status, body } = await postMove(['/api/v1/dust/code'], dustUrl(destDir));
+      expect(status).toBe(400);
+      expect(body.error).toMatch(/protected/);
+    });
+
+    it('rejects a missing destination', async () => {
+      const srcDir = ws.path('missing-dest-src');
+      await ensureDir(srcDir);
+      await writeFile(`${srcDir}/x.txt`, 'x\n', 'x.txt');
+      const { status } = await postMove(
+        [dustUrl(`${srcDir}/x.txt`)],
+        dustUrl(ws.path('no-such-dest')),
+      );
+      expect(status).toBe(404);
+    });
+  });
+
   describe('rename and delete', () => {
     it('PATCH renames and returns the new url', async () => {
       const original = ws.path('before.txt');
