@@ -31,6 +31,46 @@ function vimBadgeLabel(modeName) {
   return null;
 }
 
+function snapshotSelection(selection) {
+  return {
+    selectionStartLineNumber: selection.selectionStartLineNumber,
+    selectionStartColumn: selection.selectionStartColumn,
+    positionLineNumber: selection.positionLineNumber,
+    positionColumn: selection.positionColumn,
+  };
+}
+
+function selectionsMatch(a, b) {
+  return (
+    a.selectionStartLineNumber === b.selectionStartLineNumber &&
+    a.selectionStartColumn === b.selectionStartColumn &&
+    a.positionLineNumber === b.positionLineNumber &&
+    a.positionColumn === b.positionColumn
+  );
+}
+
+function sameAnchor(a, b) {
+  return (
+    a.selectionStartLineNumber === b.selectionStartLineNumber &&
+    a.selectionStartColumn === b.selectionStartColumn
+  );
+}
+
+function selectionIsEmpty(selection) {
+  return (
+    selection.selectionStartLineNumber === selection.positionLineNumber &&
+    selection.selectionStartColumn === selection.positionColumn
+  );
+}
+
+function isScrollControlTarget(root, target) {
+  if (!(target instanceof Element) || !root || !root.contains(target)) {
+    return false;
+  }
+  const control = target.closest('.scrollbar, .minimap');
+  return Boolean(control && root.contains(control));
+}
+
 /** Space to keep between the badge and Monaco's right chrome (minimap / scrollbar). */
 const BADGE_RIGHT_GAP = 6;
 
@@ -79,6 +119,10 @@ class Editor extends Component {
     const opts = this.props.editorOptions || {};
     const theme = themeNameForEditorTheme(opts.editorTheme);
 
+    // Before the editor exists, so this capture listener is registered ahead of
+    // Monaco's selectionchange handler (installed when the textarea focuses).
+    this.installMouseSelectionGuard();
+
     this.editor = this.monaco.editor.create(this.containerRef.current, {
       model: null,
       automaticLayout: false,
@@ -102,6 +146,7 @@ class Editor extends Component {
       wordBasedSuggestions: 'currentDocument',
       snippetSuggestions: 'inline',
     });
+    this.installMouseSelectionRestore();
 
     this.keyDownListener = this.editor.onKeyDown((e) => {
       const cmd = keyService.findCommand(e.browserEvent);
@@ -186,6 +231,7 @@ class Editor extends Component {
       this.layoutListener.dispose();
       this.layoutListener = null;
     }
+    this.disposeMouseSelectionGuard();
     this.models.forEach((model) => model.dispose());
     this.models.clear();
     if (this.editor) {
@@ -387,6 +433,383 @@ class Editor extends Component {
     }
     this.editor.layout({ width: this.props.width, height: this.props.height });
     this.updateBadgeOffset();
+  }
+
+  // Monaco copies the selection into a hidden textarea and can treat a later
+  // `selectionchange` as a new editor selection. Scrolling moves that textarea.
+  // A minimap or scrollbar press also blurs it, and the browser reports a
+  // collapsed caret, which drops the highlight. Native line selection is dropped
+  // when those nodes are recycled. Hold the range for the gesture and put it
+  // back if a scroll-driven update lands.
+  noteScroll() {
+    this.lastScrollAt = Date.now();
+  }
+
+  // A scroll can report a new caret before the scroll event itself is delivered.
+  scrollMovedAnchor(seenAt) {
+    return this.lastScrollAt && this.lastScrollAt >= seenAt - 50;
+  }
+
+  noteSelectionActivity(holdMs) {
+    const until = Date.now() + holdMs;
+    if (until > this.suppressTextAreaSelectionUntil) {
+      this.suppressTextAreaSelectionUntil = until;
+    }
+  }
+
+  selectionChangeSuppressed() {
+    return (
+      this.scrollControlDown ||
+      this.pointerSelecting ||
+      Date.now() < this.suppressTextAreaSelectionUntil ||
+      Date.now() < this.selectionHoldUntil
+    );
+  }
+
+  expireSelectionHold() {
+    if (this.scrollControlDown) {
+      return;
+    }
+    if (this.selectionHoldUntil && Date.now() >= this.selectionHoldUntil) {
+      this.selectionHoldUntil = 0;
+      this.heldSelection = null;
+    }
+  }
+
+  clearSelectionHold() {
+    this.heldSelection = null;
+    this.selectionHoldUntil = 0;
+  }
+
+  rememberSelection(selection, versionId) {
+    this.lastGoodSelection = selection;
+    if (typeof versionId === 'number') {
+      this.lastGoodVersion = versionId;
+      return;
+    }
+    const model = this.editor && this.editor.getModel();
+    this.lastGoodVersion = model ? model.getVersionId() : 0;
+  }
+
+  // A scroll inside an edit can be delivered before the cursor moves, while
+  // getSelection() still describes the range being replaced.
+  selectionIsStaleForHold(selection) {
+    const model = this.editor && this.editor.getModel();
+    if (!model || !this.lastGoodSelection || typeof this.lastGoodVersion !== 'number') {
+      return false;
+    }
+    return (
+      model.getVersionId() !== this.lastGoodVersion &&
+      selectionsMatch(selection, this.lastGoodSelection)
+    );
+  }
+
+  holdActive() {
+    return (
+      Boolean(this.heldSelection) &&
+      (this.scrollControlDown || Date.now() < this.selectionHoldUntil)
+    );
+  }
+
+  captureHold(holdMs) {
+    this.expireSelectionHold();
+    if (!this.heldSelection && this.editor) {
+      const selection = this.editor.getSelection();
+      if (
+        selection &&
+        !selection.isEmpty() &&
+        !this.selectionIsStaleForHold(snapshotSelection(selection))
+      ) {
+        this.heldSelection = snapshotSelection(selection);
+        this.rememberSelection(this.heldSelection);
+      }
+    }
+    if (!this.heldSelection) {
+      return;
+    }
+    const until = Date.now() + holdMs;
+    if (until > this.selectionHoldUntil) {
+      this.selectionHoldUntil = until;
+    }
+    this.noteSelectionActivity(holdMs);
+  }
+
+  // Releasing a drag can blur the textarea or report a new caret, immediately
+  // or after a short delay, depending on which element is under the pointer.
+  finishTextDrag() {
+    this.pointerSelecting = false;
+    this.dragAnchor = null;
+    const selection = this.editor && this.editor.getSelection();
+    if (!selection || selection.isEmpty()) {
+      if (selection) {
+        this.rememberSelection(snapshotSelection(selection));
+      }
+      this.suppressTextAreaSelectionUntil = Date.now() + 500;
+      return;
+    }
+    this.heldSelection = snapshotSelection(selection);
+    this.rememberSelection(this.heldSelection);
+    const until = Date.now() + 2000;
+    this.selectionHoldUntil = until;
+    this.suppressTextAreaSelectionUntil = until;
+  }
+
+  beginScrollControlHold() {
+    if (!this.editor) {
+      return;
+    }
+    const selection = this.editor.getSelection();
+    if (!selection || selection.isEmpty()) {
+      return;
+    }
+    this.heldSelection = snapshotSelection(selection);
+    this.rememberSelection(this.heldSelection);
+    this.scrollControlDown = true;
+    this.selectionHoldUntil = Date.now() + 60000;
+    this.suppressTextAreaSelectionUntil = this.selectionHoldUntil;
+  }
+
+  restoreSelection(selection) {
+    this.restoringSelection = true;
+    try {
+      this.editor.setSelection(selection);
+    } finally {
+      this.restoringSelection = false;
+    }
+  }
+
+  installMouseSelectionGuard() {
+    const root = this.containerRef.current;
+    this.suppressTextAreaSelectionUntil = 0;
+    this.selectionHoldUntil = 0;
+    this.pointerSelecting = false;
+    this.scrollControlDown = false;
+    this.lastGoodSelection = null;
+    this.lastGoodVersion = null;
+    this.heldSelection = null;
+    this.dragAnchor = null;
+    this.acceptNextAnchor = false;
+    this.lastScrollAt = 0;
+    this.restoringSelection = false;
+
+    this.onSelectionGuardPointerDown = (event) => {
+      if (event.button !== 0 || !root || !root.contains(event.target)) {
+        return;
+      }
+      if (isScrollControlTarget(root, event.target)) {
+        // Keep the hidden textarea focused. A blur collapses its selection and
+        // the browser copies that caret back into the editor.
+        event.preventDefault();
+        this.beginScrollControlHold();
+        return;
+      }
+      this.scrollControlDown = false;
+      this.selectionHoldUntil = 0;
+      this.heldSelection = null;
+      this.dragAnchor = null;
+      this.acceptNextAnchor = true;
+      this.pointerSelecting = true;
+      this.noteSelectionActivity(60000);
+    };
+
+    this.onSelectionGuardMouseDown = (event) => {
+      if (event.button !== 0 || !isScrollControlTarget(root, event.target)) {
+        return;
+      }
+      event.preventDefault();
+      if (!this.scrollControlDown) {
+        this.beginScrollControlHold();
+      }
+    };
+
+    this.onSelectionGuardPointerUp = (event) => {
+      if (event.type !== 'pointercancel' && event.button !== 0) {
+        return;
+      }
+      if (this.scrollControlDown) {
+        this.scrollControlDown = false;
+        const until = Date.now() + 1000;
+        this.selectionHoldUntil = until;
+        this.suppressTextAreaSelectionUntil = until;
+      }
+      if (!this.pointerSelecting) {
+        return;
+      }
+      this.finishTextDrag();
+    };
+
+    this.onSelectionGuardKeyDown = (event) => {
+      if (this.pointerSelecting || this.scrollControlDown) {
+        return;
+      }
+      if (
+        event.key === 'Shift' ||
+        event.key === 'Control' ||
+        event.key === 'Alt' ||
+        event.key === 'Meta' ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.altKey
+      ) {
+        return;
+      }
+      // A real key should move or replace the selection. Drop the drag hold
+      // first so this keydown is not restored back to the old range.
+      this.acceptNextAnchor = true;
+      this.dragAnchor = null;
+      if (this.holdActive() || Date.now() < this.suppressTextAreaSelectionUntil) {
+        this.clearSelectionHold();
+        this.suppressTextAreaSelectionUntil = 0;
+      }
+    };
+
+    this.onSelectionGuardWheel = (event) => {
+      if (
+        !root ||
+        !root.contains(event.target) ||
+        this.pointerSelecting ||
+        this.scrollControlDown
+      ) {
+        return;
+      }
+      this.noteScroll();
+      this.captureHold(1000);
+    };
+
+    this.onSelectionChangeCapture = (event) => {
+      if (!this.selectionChangeSuppressed()) {
+        return;
+      }
+      event.stopImmediatePropagation();
+    };
+
+    window.addEventListener('keydown', this.onSelectionGuardKeyDown, true);
+    window.addEventListener('pointerdown', this.onSelectionGuardPointerDown, true);
+    window.addEventListener('mousedown', this.onSelectionGuardMouseDown, true);
+    window.addEventListener('pointerup', this.onSelectionGuardPointerUp, true);
+    window.addEventListener('pointercancel', this.onSelectionGuardPointerUp, true);
+    window.addEventListener('wheel', this.onSelectionGuardWheel, { capture: true, passive: true });
+    document.addEventListener('selectionchange', this.onSelectionChangeCapture, true);
+  }
+
+  installMouseSelectionRestore() {
+    this.scrollRestoreListener = this.editor.onDidScrollChange(() => {
+      this.noteScroll();
+      if (this.pointerSelecting || this.scrollControlDown) {
+        return;
+      }
+      this.captureHold(1000);
+    });
+    this.selectionRestoreListener = this.editor.onDidChangeCursorSelection((event) => {
+      if (this.restoringSelection) {
+        return;
+      }
+      const selection = snapshotSelection(event.selection);
+      // Typing, delete, and paste change the model version. Those edits
+      // replace the selection; a scroll hold must not paint the old range.
+      if (
+        typeof event.oldModelVersionId === 'number' &&
+        event.oldModelVersionId !== event.modelVersionId
+      ) {
+        this.clearSelectionHold();
+        this.rememberSelection(selection, event.modelVersionId);
+        return;
+      }
+      if (this.pointerSelecting) {
+        // The first update of a drag places the anchor. Later updates, including
+        // auto-scroll, may only move the caret. A scroll that picks a new start
+        // is put back.
+        if (this.acceptNextAnchor || !this.dragAnchor) {
+          this.acceptNextAnchor = false;
+          this.dragAnchor = selection;
+          this.rememberSelection(selection, event.modelVersionId);
+          return;
+        }
+        if (!sameAnchor(selection, this.dragAnchor)) {
+          const kept = selectionIsEmpty(selection)
+            ? this.dragAnchor
+            : {
+                selectionStartLineNumber: this.dragAnchor.selectionStartLineNumber,
+                selectionStartColumn: this.dragAnchor.selectionStartColumn,
+                positionLineNumber: selection.positionLineNumber,
+                positionColumn: selection.positionColumn,
+              };
+          this.dragAnchor = kept;
+          this.rememberSelection(kept, event.modelVersionId);
+          this.restoreSelection(kept);
+          return;
+        }
+        this.dragAnchor = selection;
+        this.rememberSelection(selection, event.modelVersionId);
+        return;
+      }
+      if (this.holdActive()) {
+        if (!selectionsMatch(selection, this.heldSelection)) {
+          this.restoreSelection(this.heldSelection);
+        }
+        return;
+      }
+      if (
+        this.lastGoodSelection &&
+        !sameAnchor(selection, this.lastGoodSelection) &&
+        event.modelVersionId === this.lastGoodVersion &&
+        !this.acceptNextAnchor
+      ) {
+        const previous = this.lastGoodSelection;
+        const seenAt = Date.now();
+        if (this.lastScrollAt && Date.now() - this.lastScrollAt < 2000) {
+          this.restoreSelection(previous);
+          return;
+        }
+        queueMicrotask(() => {
+          if (!this.editor || !this.scrollMovedAnchor(seenAt)) {
+            return;
+          }
+          this.rememberSelection(previous, event.modelVersionId);
+          this.restoreSelection(previous);
+        });
+      }
+      if (
+        event.source === 'keyboard' &&
+        this.selectionChangeSuppressed() &&
+        this.lastGoodSelection &&
+        event.modelVersionId === this.lastGoodVersion &&
+        !selectionsMatch(selection, this.lastGoodSelection)
+      ) {
+        this.restoreSelection(this.lastGoodSelection);
+        return;
+      }
+      this.rememberSelection(selection, event.modelVersionId);
+    });
+  }
+
+  disposeMouseSelectionGuard() {
+    this.pointerSelecting = false;
+    this.scrollControlDown = false;
+    this.suppressTextAreaSelectionUntil = 0;
+    this.selectionHoldUntil = 0;
+    this.lastGoodSelection = null;
+    this.lastGoodVersion = null;
+    this.heldSelection = null;
+    this.dragAnchor = null;
+    this.acceptNextAnchor = false;
+    if (this.selectionRestoreListener) {
+      this.selectionRestoreListener.dispose();
+      this.selectionRestoreListener = null;
+    }
+    if (this.scrollRestoreListener) {
+      this.scrollRestoreListener.dispose();
+      this.scrollRestoreListener = null;
+    }
+    if (this.onSelectionGuardPointerDown) {
+      window.removeEventListener('keydown', this.onSelectionGuardKeyDown, true);
+      window.removeEventListener('pointerdown', this.onSelectionGuardPointerDown, true);
+      window.removeEventListener('mousedown', this.onSelectionGuardMouseDown, true);
+      window.removeEventListener('pointerup', this.onSelectionGuardPointerUp, true);
+      window.removeEventListener('pointercancel', this.onSelectionGuardPointerUp, true);
+      window.removeEventListener('wheel', this.onSelectionGuardWheel, { capture: true });
+      document.removeEventListener('selectionchange', this.onSelectionChangeCapture, true);
+    }
   }
 
   updateBadgeOffset() {

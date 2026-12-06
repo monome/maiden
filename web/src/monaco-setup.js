@@ -98,10 +98,31 @@ function installShadowMenuChrome() {
   }
 }
 
+// caretPositionFromPoint returns null between lines and while the view is
+// scrolling. Monaco reads offsetNode unconditionally and the throw aborts the
+// drag, so the selection never catches up.
+function installCaretHitGuard() {
+  const proto = Document.prototype;
+  const original = proto.caretPositionFromPoint;
+  if (typeof original !== 'function' || original.__maidenPatched) {
+    return;
+  }
+  function caretPositionFromPoint(x, y, options) {
+    const hit = original.call(this, x, y, options);
+    if (hit && hit.offsetNode) {
+      return hit;
+    }
+    return { offsetNode: this.createTextNode(''), offset: 0 };
+  }
+  caretPositionFromPoint.__maidenPatched = true;
+  proto.caretPositionFromPoint = caretPositionFromPoint;
+}
+
 export function ensureMonaco() {
   if (initialized) {
     return monaco;
   }
+  installCaretHitGuard();
   defineMaidenThemes(monaco);
   registerNornsSnippetProvider(monaco);
   installShadowMenuChrome();
