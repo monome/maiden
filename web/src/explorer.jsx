@@ -26,6 +26,7 @@ import { isTopLevelCodeDirectory, projectForResource } from './model/buffer-proj
 import ScrollArea from './components/scroll-area';
 import { ensurePanelGestureGuard } from './panel-gesture-guard';
 import UpdateProjectDialog from './components/update-project-dialog';
+import prettyBytes from 'pretty-bytes';
 
 const SECTION_DRAG_TYPE = 'application/x-maiden-section';
 const DUST_DRAG_TYPE = 'application/x-maiden-dust';
@@ -1792,6 +1793,19 @@ class Explorer extends Component {
       }
       this.pendingUploadProgress = null;
       this.uploadAbortController = null;
+    }
+
+    if (result && result.insufficientSpace) {
+      const { needed, available } = result.insufficientSpace;
+      this.props.showModal(
+        <ModalContent
+          message="Not enough space"
+          supporting={`Need ${prettyBytes(needed)}; ${prettyBytes(available)} available.`}
+          confirmOnly
+          buttonAction={() => this.props.hideModal()}
+        />,
+      );
+      return;
     }
 
     if (result && result.failed && result.failed.length > 0) {

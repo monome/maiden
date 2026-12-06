@@ -1,21 +1,10 @@
 import React from 'react';
+import prettyBytes from 'pretty-bytes';
 import IconButton from './icon-button';
 import { ICONS } from './svg-icons';
 import './modal-content.css';
 
-export const formatBytes = (value) => {
-  const n = Math.max(0, Number(value) || 0);
-  if (n < 1024) {
-    return `${Math.round(n)} B`;
-  }
-  if (n < 1024 * 1024) {
-    return `${(n / 1024).toFixed(1)} KB`;
-  }
-  if (n < 1024 * 1024 * 1024) {
-    return `${(n / (1024 * 1024)).toFixed(1)} MB`;
-  }
-  return `${(n / (1024 * 1024 * 1024)).toFixed(2)} GB`;
-};
+export const formatBytes = (value) => prettyBytes(Math.max(0, Number(value) || 0));
 
 const ModalProgress = (props) => {
   const cancelButton = (

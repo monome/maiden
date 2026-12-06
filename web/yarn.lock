@@ -2709,6 +2709,7 @@ __metadata:
     monaco-emacs: "npm:^0.3.0"
     monaco-vim: "npm:^0.4.4"
     prettier: "npm:^3.6.2"
+    pretty-bytes: "npm:^7.2.0"
     react: "npm:19.3.1"
     react-dom: "npm:19.3.1"
     react-modal: "npm:^3.8"
@@ -3120,6 +3121,13 @@ __metadata:
   bin:
     prettier: bin/prettier.cjs
   checksum: 10c0/e8c03ea575a30e15afa75a3700e94609050502980d7c906374aea4cf623eef4dce0816100126207e675cc1ed54b7dfce60f02dbee8d61ec27dc69ce5df6c3723
+  languageName: node
+  linkType: hard
+
+"pretty-bytes@npm:^7.2.0":
+  version: 7.2.0
+  resolution: "pretty-bytes@npm:7.2.0"
+  checksum: 10c0/591b2208b71c26153a08ff3a38f0beec47170985b8ac53508f0349c1f43d9dbf1c3cd7513bf370f7dbced06cb6415780fc4ce7be116ad12070a2be99f931f980
   languageName: node
   linkType: hard
 
