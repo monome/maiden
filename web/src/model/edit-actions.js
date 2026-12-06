@@ -815,6 +815,24 @@ export const filesUpload =
       });
     };
 
+    // Empty-folder drops have no file bytes; skip the space check.
+    if (bytesTotal > 0) {
+      try {
+        const stats = await api.getDeviceStats();
+        const available = Number(stats && stats.bytes_available);
+        if (Number.isFinite(available) && bytesTotal > available) {
+          return {
+            uploaded,
+            failed,
+            cancelled: false,
+            insufficientSpace: { needed: bytesTotal, available },
+          };
+        }
+      } catch (e) {
+        // Proceed; the server still rejects individual PUTs that will not fit.
+      }
+    }
+
     // Create folder tree first (parents included). Existing dirs are fine.
     const dirs = directoryPathsForUpload(list, directories);
     for (const relativePath of dirs) {

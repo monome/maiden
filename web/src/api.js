@@ -192,6 +192,15 @@ class API {
     return request;
   }
 
+  static getDeviceStats() {
+    return fetch(`${API_ROOT}/device`, { cache: 'no-store' }).then((response) => {
+      if (!response.ok) {
+        throw new Error(response.statusText || 'device stats failed');
+      }
+      return response.json();
+    });
+  }
+
   static getReplEndpoints(cb) {
     const origin = document.location.hostname;
     fetch('repl-endpoints.json').then((response) => {
