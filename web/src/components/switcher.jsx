@@ -1,5 +1,6 @@
 import React from 'react';
 import cx from 'classname';
+import ScrollArea from './scroll-area';
 import './switcher.css';
 
 const Tab = (props) => {
@@ -45,9 +46,9 @@ const Switcher = (props) => {
       <div className="switcher-tab-container" style={tabContinerHeight}>
         {tabs}
       </div>
-      <div className="switcher-content-container" style={childContentSize}>
+      <ScrollArea className="switcher-content-container" style={childContentSize}>
         {which}
-      </div>
+      </ScrollArea>
     </div>
   );
 };
