@@ -205,37 +205,42 @@ fn contentType(file: std.Io.File, path: []const u8, sniff: bool) []const u8 {
     return "application/octet-stream";
 }
 
+/// True when `path` ends with `ext` (including the leading `.`), ignoring case.
+fn hasExt(path: []const u8, ext: []const u8) bool {
+    return path.len >= ext.len and std.ascii.eqlIgnoreCase(path[path.len - ext.len ..], ext);
+}
+
 /// MIME type from file extension, or null when unknown.
 pub fn extType(path: []const u8) ?[]const u8 {
-    if (std.mem.endsWith(u8, path, ".html")) return "text/html; charset=utf-8";
-    if (std.mem.endsWith(u8, path, ".js")) return "application/javascript";
-    if (std.mem.endsWith(u8, path, ".css")) return "text/css";
-    if (std.mem.endsWith(u8, path, ".json")) return "application/json";
-    if (std.mem.endsWith(u8, path, ".png")) return "image/png";
-    if (std.mem.endsWith(u8, path, ".jpg") or std.mem.endsWith(u8, path, ".jpeg")) return "image/jpeg";
-    if (std.mem.endsWith(u8, path, ".gif")) return "image/gif";
-    if (std.mem.endsWith(u8, path, ".svg")) return "image/svg+xml";
-    if (std.mem.endsWith(u8, path, ".ico")) return "image/x-icon";
-    if (std.mem.endsWith(u8, path, ".woff")) return "font/woff";
-    if (std.mem.endsWith(u8, path, ".woff2")) return "font/woff2";
-    if (std.mem.endsWith(u8, path, ".map")) return "application/json";
-    if (std.mem.endsWith(u8, path, ".txt")) return "text/plain; charset=utf-8";
-    if (std.mem.endsWith(u8, path, ".wasm")) return "application/wasm";
-    if (std.mem.endsWith(u8, path, ".sc") or std.mem.endsWith(u8, path, ".scd")) return "text/plain; charset=utf-8";
-    if (std.mem.endsWith(u8, path, ".lua") or
-        std.mem.endsWith(u8, path, ".md") or
-        std.mem.endsWith(u8, path, ".csv") or
-        std.mem.endsWith(u8, path, ".yml") or
-        std.mem.endsWith(u8, path, ".yaml") or
-        std.mem.endsWith(u8, path, ".toml") or
-        std.mem.endsWith(u8, path, ".xml"))
+    if (hasExt(path, ".html")) return "text/html; charset=utf-8";
+    if (hasExt(path, ".js")) return "application/javascript";
+    if (hasExt(path, ".css")) return "text/css";
+    if (hasExt(path, ".json")) return "application/json";
+    if (hasExt(path, ".png")) return "image/png";
+    if (hasExt(path, ".jpg") or hasExt(path, ".jpeg")) return "image/jpeg";
+    if (hasExt(path, ".gif")) return "image/gif";
+    if (hasExt(path, ".svg")) return "image/svg+xml";
+    if (hasExt(path, ".ico")) return "image/x-icon";
+    if (hasExt(path, ".woff")) return "font/woff";
+    if (hasExt(path, ".woff2")) return "font/woff2";
+    if (hasExt(path, ".map")) return "application/json";
+    if (hasExt(path, ".txt")) return "text/plain; charset=utf-8";
+    if (hasExt(path, ".wasm")) return "application/wasm";
+    if (hasExt(path, ".sc") or hasExt(path, ".scd")) return "text/plain; charset=utf-8";
+    if (hasExt(path, ".lua") or
+        hasExt(path, ".md") or
+        hasExt(path, ".csv") or
+        hasExt(path, ".yml") or
+        hasExt(path, ".yaml") or
+        hasExt(path, ".toml") or
+        hasExt(path, ".xml"))
     {
         return "text/plain; charset=utf-8";
     }
-    if (std.mem.endsWith(u8, path, ".wav")) return "audio/wav";
-    if (std.mem.endsWith(u8, path, ".mp3")) return "audio/mpeg";
-    if (std.mem.endsWith(u8, path, ".ogg")) return "audio/ogg";
-    if (std.mem.endsWith(u8, path, ".aif") or std.mem.endsWith(u8, path, ".aiff")) return "audio/aiff";
+    if (hasExt(path, ".wav")) return "audio/wav";
+    if (hasExt(path, ".mp3")) return "audio/mpeg";
+    if (hasExt(path, ".ogg")) return "audio/ogg";
+    if (hasExt(path, ".aif") or hasExt(path, ".aiff")) return "audio/aiff";
     return null;
 }
 
@@ -271,4 +276,14 @@ test "parseBytesRange unsatisfiable" {
 
 test "parseBytesRange absent" {
     try std.testing.expect(parseBytesRange(null, 100) == .none);
+}
+
+test "extType audio case and aif variants" {
+    try std.testing.expectEqualStrings("audio/wav", extType("hit.wav").?);
+    try std.testing.expectEqualStrings("audio/wav", extType("hit.WAV").?);
+    try std.testing.expectEqualStrings("audio/aiff", extType("tone.aif").?);
+    try std.testing.expectEqualStrings("audio/aiff", extType("tone.AIF").?);
+    try std.testing.expectEqualStrings("audio/aiff", extType("tone.aiff").?);
+    try std.testing.expectEqualStrings("audio/aiff", extType("tone.AIFF").?);
+    try std.testing.expectEqualStrings("text/plain; charset=utf-8", extType("script.LUA").?);
 }
