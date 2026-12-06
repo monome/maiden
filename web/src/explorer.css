@@ -25,6 +25,7 @@
   cursor: grabbing;
 }
 
+/* Wide hit target, thin painted line — same treatment as the editor/repl splitter. */
 .explorer-section-resize {
   position: absolute;
   left: 0;
@@ -34,11 +35,30 @@
   cursor: row-resize;
   z-index: 2;
   touch-action: none;
+  background: transparent;
 }
 
-.explorer-section-resize:hover,
-.explorer-section.is-resizing .explorer-section-resize {
-  background-color: var(--neutral-trim-default);
+.explorer-section-resize::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  /* Sit on the header's 1px bottom border (handle extends 4px past the padding edge). */
+  bottom: 3px;
+  height: 1px;
+  background: var(--resizer-background-default);
+  opacity: 0.1;
+  pointer-events: none;
+}
+
+.explorer-section-resize:hover::before,
+.explorer-section.is-resizing .explorer-section-resize::before {
+  background: var(--resizer-border-default);
+  opacity: 1;
+}
+
+.explorer-header:not(.drag-over):has(.explorer-section-resize) {
+  border-bottom-color: transparent;
 }
 
 .explorer-section {
