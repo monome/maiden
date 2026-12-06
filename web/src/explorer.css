@@ -90,10 +90,6 @@
   outline-offset: -1px;
 }
 
-.explorer-section-tree.dust-drag-over-root {
-  background-color: var(--neutral-surface-selected);
-}
-
 .explorer-section-tree .scroll-area-content {
   min-height: 100%;
 }
