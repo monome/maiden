@@ -6,11 +6,12 @@ import ToolBar from './tool-bar';
 import IconButton from './icon-button';
 import ModalContent from './modal-content';
 import AudioListener from './audio-listener';
+import ImagePreview from './image-preview';
 import EditorTabBar, { EDITOR_TAB_BAR_HEIGHT } from './components/editor-tab-bar';
 import { ICONS } from './svg-icons';
 import { commandService } from './services';
 import OS from './utils';
-import { bufferIsEditable, bufferIsAudio } from './model/edit-helpers';
+import { bufferIsEditable, bufferIsAudio, bufferIsImage } from './model/edit-helpers';
 import { projectForResource, resolvePlayResource } from './model/buffer-project';
 import { virtualPathsUnder } from './model/explorer-drop';
 import ReplActivity from './bound-repl-activity';
@@ -539,6 +540,8 @@ class EditActivity extends Component {
 
   isAudio = (buffer) => buffer && bufferIsAudio(buffer);
 
+  isImage = (buffer) => buffer && bufferIsImage(buffer);
+
   render() {
     const activeBuffer = this.props.activeBuffer;
     const buffer = this.getActiveBuffer();
@@ -548,6 +551,7 @@ class EditActivity extends Component {
     const code = canEdit ? buffer.get('value') : '';
 
     const canListen = !bufferError && this.isAudio(buffer);
+    const canPreviewImage = !bufferError && this.isImage(buffer);
     const playResource = this.getPlayResource();
     const activeProject = this.getActiveProject();
 
@@ -651,6 +655,20 @@ class EditActivity extends Component {
         </div>
       ) : null;
 
+    const imagePreview =
+      buffer && canPreviewImage ? (
+        <div className="editor-pane-wrap">
+          {tabBar}
+          <div className="listener-pane image-preview-pane">
+            <ImagePreview
+              key={activeBuffer}
+              blob={buffer.get('value')}
+              alt={resourceBasename(activeBuffer)}
+            />
+          </div>
+        </div>
+      ) : null;
+
     const loading = (
       <div className="editor-pane-wrap">
         {tabBar}
@@ -702,7 +720,13 @@ class EditActivity extends Component {
     if (bufferError) {
       element = missing;
     } else if (buffer) {
-      element = canListen ? listener : editor;
+      if (canListen) {
+        element = listener;
+      } else if (canPreviewImage) {
+        element = imagePreview;
+      } else {
+        element = editor;
+      }
     } else if (!activeBuffer) {
       element = landing;
     }
