@@ -32,6 +32,7 @@ import {
   TAB_PIN,
   TAB_CLOSE,
   TAB_REORDER,
+  EDITOR_SESSION_RESTORE,
   BUFFER_DISCARD,
   PLAY_SCRIPT_SELECT,
   SCRIPT_NEW,
@@ -47,12 +48,14 @@ import {
   scriptNew,
 } from './edit-actions';
 import {
+  makeTab,
   openOrReplaceTab,
   pinTab,
   reorderTab,
   closeTab,
   removeTabResource,
   rewriteTabsBelow,
+  tabIndexForResource,
 } from './edit-tabs';
 
 import { bufferIsEditable } from './edit-helpers';
@@ -613,6 +616,35 @@ const edit = (state = initialEditState, action) => {
           action.placement || 'before',
         ),
       };
+
+    case EDITOR_SESSION_RESTORE: {
+      const session = action.session || {};
+      const tabs = new List(
+        (session.tabs || []).map((tab) => makeTab(tab.resource, Boolean(tab.pinned))),
+      );
+      let activeBuffer = session.activeBuffer;
+      if (activeBuffer && tabIndexForResource(tabs, activeBuffer) < 0) {
+        activeBuffer = undefined;
+      }
+      if (!activeBuffer && tabs.size > 0) {
+        activeBuffer = tabs.getIn([0, 'resource']);
+      }
+      let playScripts = new Map();
+      const storedPlayScripts = session.playScripts || {};
+      Object.keys(storedPlayScripts).forEach((project) => {
+        const resource = storedPlayScripts[project];
+        if (typeof resource === 'string' && resource.length > 0) {
+          playScripts = playScripts.set(project, resource);
+        }
+      });
+      return {
+        ...state,
+        tabs,
+        activeBuffer,
+        activeNode: activeBuffer,
+        playScripts,
+      };
+    }
 
     case TAB_CLOSE: {
       const closed = closeTab(state.tabs, action.resource, state.activeBuffer);

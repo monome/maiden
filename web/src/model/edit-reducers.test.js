@@ -13,6 +13,7 @@ import {
   BUFFER_SELECT,
   TAB_PIN,
   TAB_CLOSE,
+  EDITOR_SESSION_RESTORE,
   BUFFER_DISCARD,
   SCRIPT_NEW,
   PLAY_SCRIPT_SELECT,
@@ -94,6 +95,37 @@ it('BUFFER_SELECT still replaces an unmodified ephemeral tab', () => {
   expect(state.tabs.getIn([0, 'pinned'])).toBe(false);
   expect(state.activeBuffer).toBe(next);
   expect(state.activeNode).toBe(next);
+});
+
+it('EDITOR_SESSION_RESTORE replaces tabs, selection, and play scripts', () => {
+  let state = scripts(undefined, { type: '@@INIT' });
+  state = scripts(state, {
+    type: BUFFER_SELECT,
+    resource: '/api/v1/dust/code/old.lua',
+  });
+
+  state = scripts(state, {
+    type: EDITOR_SESSION_RESTORE,
+    session: {
+      tabs: [
+        { resource: '/api/v1/dust/code/a.lua', pinned: true },
+        { resource: '/api/v1/dust/code/b.lua', pinned: false },
+      ],
+      activeBuffer: '/api/v1/dust/code/b.lua',
+      playScripts: {
+        awake: '/api/v1/dust/code/awake/awake.lua',
+      },
+    },
+  });
+
+  expect(state.tabs.size).toBe(2);
+  expect(state.tabs.getIn([0, 'resource'])).toBe('/api/v1/dust/code/a.lua');
+  expect(state.tabs.getIn([0, 'pinned'])).toBe(true);
+  expect(state.tabs.getIn([1, 'resource'])).toBe('/api/v1/dust/code/b.lua');
+  expect(state.tabs.getIn([1, 'pinned'])).toBe(false);
+  expect(state.activeBuffer).toBe('/api/v1/dust/code/b.lua');
+  expect(state.activeNode).toBe('/api/v1/dust/code/b.lua');
+  expect(state.playScripts.get('awake')).toBe('/api/v1/dust/code/awake/awake.lua');
 });
 
 it('TAB_PIN and TAB_CLOSE keep the buffer map intact', () => {

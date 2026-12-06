@@ -10,6 +10,7 @@ import {
   COLLAPSE_SECTIONS,
   DEFAULT_SECTION_ORDER,
 } from './ui-actions';
+import { EDITOR_SESSION_RESTORE } from './edit-actions';
 import { SIDEBAR_COMPONENT, REPL_COMPONENT, CONFIG_COMPONENT } from '../constants';
 import { DUST_AUDIO_RESOURCE, DUST_DATA_RESOURCE } from '../api';
 
@@ -114,6 +115,15 @@ const ui = (state = initialState, action) => {
         return state;
       }
       return { ...state, collapsedCategories: next };
+    }
+
+    case EDITOR_SESSION_RESTORE: {
+      const session = action.session || {};
+      return {
+        ...state,
+        sidebarHidden: Boolean(session.sidebarHidden),
+        replHidden: Boolean(session.replHidden),
+      };
     }
 
     default:

@@ -22,6 +22,7 @@ export const BUFFER_REHYDRATE = 'BUFFER_REHYDRATE';
 export const TAB_PIN = 'TAB_PIN';
 export const TAB_CLOSE = 'TAB_CLOSE';
 export const TAB_REORDER = 'TAB_REORDER';
+export const EDITOR_SESSION_RESTORE = 'EDITOR_SESSION_RESTORE';
 export const BUFFER_DISCARD = 'BUFFER_DISCARD';
 export const PLAY_SCRIPT_SELECT = 'PLAY_SCRIPT_SELECT';
 
@@ -133,6 +134,11 @@ export const tabReorder = (fromResource, toResource, placement = 'before') => ({
   fromResource,
   toResource,
   placement,
+});
+
+export const editorSessionRestore = (session) => ({
+  type: EDITOR_SESSION_RESTORE,
+  session,
 });
 
 export const bufferDiscard = (resource) => ({ type: BUFFER_DISCARD, resource });

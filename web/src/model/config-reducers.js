@@ -8,6 +8,7 @@ const initialConfigState = {
     minimap: false,
     autoHideSections: false,
     saveAllOnPlay: true,
+    persistEditorState: false,
   },
 };
 
