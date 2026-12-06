@@ -236,10 +236,10 @@
   background-color: var(--neutral-surface-selected);
 }
 
-.explorer-tree-row:hover .explorer-entry,
-.explorer-tree-row.context-menu-target .explorer-entry,
-.explorer-tree-row.drag-over .explorer-entry,
-.explorer-tree-row.dust-drag-over .explorer-entry {
+.explorer-tree-row:hover .explorer-entry:not(.active-selection),
+.explorer-tree-row.context-menu-target .explorer-entry:not(.active-selection),
+.explorer-tree-row.drag-over .explorer-entry:not(.active-selection),
+.explorer-tree-row.dust-drag-over .explorer-entry:not(.active-selection) {
   background-color: var(--explorer-row-hover);
 }
 
