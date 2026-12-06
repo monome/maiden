@@ -79,14 +79,10 @@
 
 .explorer-section.drag-over > .explorer-header,
 .explorer-header.drag-over,
-.explorer-tree-row.drag-over {
-  border-bottom-color: var(--neutral-medium-default);
-  background-color: var(--neutral-surface-selected);
-}
-
+.explorer-tree-row.drag-over,
 .explorer-header.dust-drag-over,
 .explorer-tree-row.dust-drag-over {
-  background-color: var(--neutral-surface-selected);
+  background-color: var(--explorer-row-hover);
   outline: 1px solid var(--neutral-medium-default);
   outline-offset: -1px;
 }
@@ -241,7 +237,9 @@
 }
 
 .explorer-tree-row:hover .explorer-entry,
-.explorer-tree-row.context-menu-target .explorer-entry {
+.explorer-tree-row.context-menu-target .explorer-entry,
+.explorer-tree-row.drag-over .explorer-entry,
+.explorer-tree-row.dust-drag-over .explorer-entry {
   background-color: var(--explorer-row-hover);
 }
 
