@@ -13,7 +13,6 @@ const std = @import("std");
 ///
 /// Classic ZIP fields are used (no zip64): an entry or archive past 4 GiB, or
 /// more than 65535 entries, fails with `error.ZipTooLarge`.
-
 /// Default ceiling for retained central-directory bookkeeping.
 pub const default_max_memory: usize = 5 * 1024 * 1024;
 
