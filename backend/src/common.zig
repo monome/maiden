@@ -7,5 +7,10 @@ pub const version = @import("common/version.zig");
 pub const clapx = @import("common/clapx.zig");
 pub const urlx = @import("common/urlx.zig");
 pub const httpx = @import("common/httpx.zig");
+pub const zip_stream = @import("common/zip_stream.zig");
 
 pub const versionString = version.versionString;
+
+test {
+    _ = zip_stream;
+}

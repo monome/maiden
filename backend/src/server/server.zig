@@ -186,9 +186,11 @@ fn registerRoutes(router: anytype) void {
     router.all("/api/v1/device", methodNotAllowed, .{});
     router.get("/api/v1/device", deviceStats, .{});
 
-    // Dust — exact /move before the /* wildcard so POST is not treated as a dust path
+    // Dust — exact /move and /download before the /* wildcard
     router.all("/api/v1/dust/move", methodNotAllowed, .{});
     router.post("/api/v1/dust/move", handlers.dust.move, .{});
+    router.all("/api/v1/dust/download", methodNotAllowed, .{});
+    router.get("/api/v1/dust/download", handlers.dust.download, .{});
 
     router.all("/api/v1/dust", methodNotAllowed, .{});
     router.all("/api/v1/dust/*", methodNotAllowed, .{});
