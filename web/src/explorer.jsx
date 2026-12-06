@@ -777,6 +777,14 @@ class Section extends Component {
     const activeResource = selectedResource;
     const activeResourceIsDir = this.props.activeNode.has('children');
 
+    // Download is read-only and allowed on protected nodes (same as the context menu).
+    if (name === 'download') {
+      if (this.props.resourceDownload) {
+        this.props.resourceDownload(activeResource, activeResourceIsDir);
+      }
+      return;
+    }
+
     if (isProtectedResource(activeResource)) {
       console.log('ignoring tool, active resource is protected', activeResource);
       return;
@@ -1040,6 +1048,11 @@ const fileTools = [
     icon: ICONS.pencil,
     tooltipMessage: 'rename file/folder',
   },
+  {
+    name: 'download',
+    icon: ICONS.download3,
+    tooltipMessage: 'download',
+  },
 ];
 
 const sectionSharedProps = (props, sectionUrls, lockHeights, dustHandlers) => ({
@@ -1253,6 +1266,21 @@ class Explorer extends Component {
     );
   };
 
+  handleContextDownload = (resourceUrl, isDirectory) => {
+    if (!resourceUrl) {
+      return;
+    }
+    // Directories must be archived; single files are sent without a zip.
+    const zip = isDirectory ? 'true' : 'false';
+    const href = `/api/v1/dust/download?url=${encodeURIComponent(resourceUrl)}&zip=${zip}`;
+    const anchor = document.createElement('a');
+    anchor.href = href;
+    anchor.setAttribute('download', '');
+    document.body.appendChild(anchor);
+    anchor.click();
+    document.body.removeChild(anchor);
+  };
+
   onContextMenuAction = (action) => {
     const menu = this.state.contextMenu;
     this.closeContextMenu();
@@ -1277,6 +1305,11 @@ class Explorer extends Component {
       case 'delete':
         if (!protectedNode) {
           this.handleContextRemove(node);
+        }
+        break;
+      case 'download':
+        if (fields && fields.url) {
+          this.handleContextDownload(fields.url, Boolean(fields.isDirectory));
         }
         break;
       case 'new-folder':
@@ -1305,6 +1338,7 @@ class Explorer extends Component {
       { id: 'rename', label: 'rename...', disabled: protectedNode },
       { id: 'duplicate', label: 'duplicate', disabled: protectedNode || isDirectory },
       { id: 'delete', label: 'delete...', disabled: protectedNode },
+      { id: 'download', label: 'download...' },
       { id: 'sep', separator: true },
       { id: 'new-folder', label: 'new folder...' },
     ];
@@ -2120,6 +2154,7 @@ class Explorer extends Component {
               name={sectionNode.name}
               sectionNode={sectionNode}
               {...shared}
+              resourceDownload={this.handleContextDownload}
               prevExpandedName={prevExpandedName}
               isLastExpanded={sectionNode.name === lastExpandedName}
               canResize={lockHeights && !!prevExpandedName}
