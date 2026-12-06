@@ -102,6 +102,7 @@ class Editor extends Component {
     this.keyDownListener = null;
     this.layoutListener = null;
     this.recoveryTimer = null;
+    this.appliedRevealId = null;
     this.containerRef = React.createRef();
     this.vimPromptRef = React.createRef();
     this.state = {
@@ -164,6 +165,7 @@ class Editor extends Component {
     this.switchToBuffer(this.props.bufferName, this.props.value);
     this.applyKeyboardHandler(opts.keyBoardHandler);
     this.layout();
+    this.applyRevealRequest(this.props.revealRequest);
 
     this.props.editorConfig(api.editorConfigResource());
     commandService.registerCommand('eval', () => this.handleEval());
@@ -209,6 +211,10 @@ class Editor extends Component {
       JSON.stringify(this.props.editorOptions) !== JSON.stringify(prevProps.editorOptions)
     ) {
       this.applyEditorOptions(this.props.editorOptions);
+    }
+
+    if (this.props.revealRequest !== prevProps.revealRequest || bufferChanged) {
+      this.applyRevealRequest(this.props.revealRequest);
     }
   }
 
@@ -818,6 +824,47 @@ class Editor extends Component {
       this.setState({ badgeRight: next });
     }
   }
+
+  applyRevealRequest = (request) => {
+    if (!request || !this.editor) {
+      return;
+    }
+    if (request.resource !== this.props.bufferName) {
+      return;
+    }
+    if (request.id === this.appliedRevealId) {
+      return;
+    }
+    const model = this.editor.getModel();
+    if (!model) {
+      return;
+    }
+
+    this.appliedRevealId = request.id;
+    const lineCount = model.getLineCount();
+    const target = Math.max(1, Math.min(lineCount, Math.floor(Number(request.line)) || 1));
+    const apply = () => {
+      if (!this.editor || this.editor.getModel() !== model) {
+        return;
+      }
+      this.editor.setPosition({ lineNumber: target, column: 1 });
+      this.editor.revealLineInCenter(target);
+      this.editor.focus();
+      if (this.props.onRevealComplete) {
+        this.props.onRevealComplete(request.id);
+      }
+    };
+    // Double rAF: wait for model switch / layout, and beat button-focus after click.
+    requestAnimationFrame(() => requestAnimationFrame(apply));
+  };
+
+  revealLine = (line) => {
+    this.applyRevealRequest({
+      id: `direct-${Date.now()}`,
+      resource: this.props.bufferName,
+      line,
+    });
+  };
 
   handleEval() {
     if (!this.editor) {

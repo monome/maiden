@@ -3,39 +3,37 @@ import linkifyText from './linkify-text';
 import ScrollArea from './components/scroll-area';
 import './repl.css';
 
+const AT_BOTTOM_PX = 2;
+
 class ReplOutput extends Component {
-  constructor(props) {
-    super(props);
-    this.scrollAdjusted = false;
+  getSnapshotBeforeUpdate(prevProps) {
+    if (prevProps.lines === this.props.lines || !this.output) {
+      return null;
+    }
+    const { scrollTop, scrollHeight, clientHeight } = this.output;
+    return { stickToBottom: scrollHeight - scrollTop - clientHeight <= AT_BOTTOM_PX };
   }
 
-  componentDidUpdate() {
-    // FIXME: this always forces scrolling to the bottom
+  componentDidUpdate(_prevProps, _prevState, snapshot) {
+    if (snapshot && snapshot.stickToBottom && this.output) {
+      this.output.scrollTop = this.output.scrollHeight;
+    }
+  }
+
+  componentDidMount() {
     if (this.output) {
       this.output.scrollTop = this.output.scrollHeight;
     }
   }
 
-  isScrolledBottom() {
-    if (!this.output) {
-      return false;
-    }
-    const top = this.output.scrollTop;
-    const totalHeight = this.output.offsetHeight;
-    const clientHeight = this.output.clientHeight;
-    const atBottom = totalHeight <= top + clientHeight;
-    console.log('top', top, 'totalH', totalHeight, 'clientH', clientHeight, 'bottom', atBottom);
-    return atBottom;
-  }
-
   render() {
+    const { onOpenLocation } = this.props;
     const lines = this.props.lines.map((l, key) => (
       <div className="repl-line" key={key}>
-        {linkifyText(l)}
+        {linkifyText(l, { onOpenLocation })}
       </div>
     ));
 
-    // this.isScrolledBottom()
     return (
       <ScrollArea className="repl-output" viewportRef={(elem) => (this.output = elem)}>
         {lines}
@@ -131,7 +129,7 @@ class Repl extends Component {
     if (this.props.renderChild) {
       content = this.props.children;
     } else {
-      content = <ReplOutput lines={lines} />;
+      content = <ReplOutput lines={lines} onOpenLocation={this.props.onOpenLocation} />;
     }
 
     return (
