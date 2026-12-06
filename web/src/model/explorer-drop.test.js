@@ -109,10 +109,7 @@ describe('collectUploadItemsFromDataTransfer', () => {
         success(nestedFile);
       },
     };
-    const rootDirEntry = makeDir('pack', [
-      makeDir('sub', [fileEntry]),
-      makeDir('empty', []),
-    ]);
+    const rootDirEntry = makeDir('pack', [makeDir('sub', [fileEntry]), makeDir('empty', [])]);
 
     const into = { filesByPath: new globalThis.Map(), directories: new Set() };
     await walkDirectoryEntry(rootDirEntry, '', into);
@@ -154,10 +151,7 @@ describe('classifyDropConflicts', () => {
   });
 
   it('accepts immutable listing entries', () => {
-    const entries = [
-      new Map({ name: 'existing.lua' }),
-      new Map({ name: 'folder', children: [] }),
-    ];
+    const entries = [new Map({ name: 'existing.lua' }), new Map({ name: 'folder', children: [] })];
     const result = classifyDropConflicts([{ name: 'existing.lua' }, { name: 'folder' }], entries);
     expect(result.overwriteFiles.map((f) => f.name)).toEqual(['existing.lua']);
     expect(result.blockedByDirectory).toEqual(['folder']);
@@ -217,9 +211,7 @@ describe('resourceForRelativePath', () => {
   });
 
   it('escapes each segment', () => {
-    expect(resourceForDroppedFile('/api/v1/dust/code', 'hi.lua')).toBe(
-      '/api/v1/dust/code/hi.lua',
-    );
+    expect(resourceForDroppedFile('/api/v1/dust/code', 'hi.lua')).toBe('/api/v1/dust/code/hi.lua');
     expect(resourceForRelativePath('/api/v1/dust/code', 'a b/c#d.lua')).toBe(
       '/api/v1/dust/code/a%20b/c%23d.lua',
     );

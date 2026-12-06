@@ -29,17 +29,14 @@ const readAllDirectoryEntries = (dirReader) =>
   new Promise((resolve, reject) => {
     const entries = [];
     const readBatch = () => {
-      dirReader.readEntries(
-        (batch) => {
-          if (!batch.length) {
-            resolve(entries);
-            return;
-          }
-          entries.push(...batch);
-          readBatch();
-        },
-        reject,
-      );
+      dirReader.readEntries((batch) => {
+        if (!batch.length) {
+          resolve(entries);
+          return;
+        }
+        entries.push(...batch);
+        readBatch();
+      }, reject);
     };
     readBatch();
   });

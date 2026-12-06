@@ -29,15 +29,10 @@ class UpdateProjectDialog extends Component {
           if (onUpdated) {
             onUpdated(success);
           }
-          showModal(
-            this.inform(`Updated project: "${name}"`, SYSTEM_RESTART_RECOMMENDATION),
-          );
+          showModal(this.inform(`Updated project: "${name}"`, SYSTEM_RESTART_RECOMMENDATION));
         } else {
           showModal(
-            this.inform(
-              'No updates',
-              `The latest version of "${name}" is already installed`,
-            ),
+            this.inform('No updates', `The latest version of "${name}" is already installed`),
           );
         }
       },

@@ -1,10 +1,7 @@
 import api, { DUST_CODE_RESOURCE, readLastModified } from '../api';
 import { buffersForProject, sortBuffersByHierarchyDepth, resourceBasename } from './buffer-project';
 import { clearModifiedBuffer, listModifiedBuffers } from './buffer-storage';
-import {
-  directoryPathsForUpload,
-  resourceForRelativePath,
-} from './explorer-drop';
+import { directoryPathsForUpload, resourceForRelativePath } from './explorer-drop';
 import { nodeForResource, nodeIsDir } from './listing';
 
 export const ROOT_LIST_REQUEST = 'ROOT_LIST_REQUEST';
@@ -793,9 +790,7 @@ const normalizeUploadItem = (item) => {
 export const filesUpload =
   (destinationUrl, files, options = {}) =>
   async (dispatch, getState) => {
-    const list = (Array.isArray(files) ? files : [])
-      .map(normalizeUploadItem)
-      .filter(Boolean);
+    const list = (Array.isArray(files) ? files : []).map(normalizeUploadItem).filter(Boolean);
     const { onProgress, signal, directories = [] } = options;
     if (!destinationUrl || (list.length === 0 && directories.length === 0)) {
       return { uploaded: [], failed: [], cancelled: false };

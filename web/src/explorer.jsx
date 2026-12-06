@@ -703,10 +703,7 @@ class Section extends Component {
       return;
     }
     const highlightSection = dest.url === this.props.sectionNode.url;
-    if (
-      this.state.fileDropHighlightUrl !== dest.url ||
-      this.state.dragOver !== highlightSection
-    ) {
+    if (this.state.fileDropHighlightUrl !== dest.url || this.state.dragOver !== highlightSection) {
       this.setState({
         fileDropHighlightUrl: dest.url,
         dragOver: highlightSection,
@@ -1302,8 +1299,7 @@ class Explorer extends Component {
     const fields = selectionFields(menu.node);
     const protectedNode = Boolean(fields && isProtectedResource(fields.url));
     const isDirectory = Boolean(fields && fields.isDirectory);
-    const canUpdateProject =
-      isDirectory && fields && isTopLevelCodeDirectory(fields.url);
+    const canUpdateProject = isDirectory && fields && isTopLevelCodeDirectory(fields.url);
     const items = [
       { id: 'rename', label: 'rename...', disabled: protectedNode },
       { id: 'duplicate', label: 'duplicate', disabled: protectedNode || isDirectory },
@@ -1887,13 +1883,9 @@ class Explorer extends Component {
       return;
     }
 
-    const parts = [
-      `Replace: ${overwriteFiles.map((f) => f.relativePath || f.name).join(', ')}`,
-    ];
+    const parts = [`Replace: ${overwriteFiles.map((f) => f.relativePath || f.name).join(', ')}`];
     if (newFiles.length > 0) {
-      parts.push(
-        `Also uploading: ${newFiles.map((f) => f.relativePath || f.name).join(', ')}`,
-      );
+      parts.push(`Also uploading: ${newFiles.map((f) => f.relativePath || f.name).join(', ')}`);
     }
     if (blockedByDirectory.length > 0) {
       parts.push(`Skipped (folder/file conflict): ${blockedByDirectory.join(', ')}`);
