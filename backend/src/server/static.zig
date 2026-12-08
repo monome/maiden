@@ -1,10 +1,13 @@
 const std = @import("std");
 const httpz = @import("httpz");
+const config = @import("../common/config.zig");
 const fsx = @import("../common/fsx.zig");
 const respond = @import("respond.zig");
 const server = @import("server.zig");
 
 const App = server.App;
+const Io = std.Io;
+const log = std.log.scoped(.server);
 
 /// Responses at or below this size are copied into the request arena.
 /// Larger bodies are streamed with Content-Length using a buffer of the
@@ -146,7 +149,15 @@ fn streamFileBody(res: *httpz.Response, file: std.Io.File, start: u64, length: u
         const want: usize = @intCast(@min(remaining, buf.len));
         const n = file.readPositionalAll(fsx.io, buf[0..want], offset) catch 0;
         if (n == 0) break;
-        try res.conn.writeAll(buf[0..n]);
+        res.conn.writeAll(buf[0..n]) catch |err| switch (err) {
+            // Client hung up mid-body. Response is already committed.
+            error.BrokenPipe, error.ConnectionResetByPeer => {
+                log.err("stream body: {s}", .{@errorName(err)});
+                res.conn.handover = .close;
+                return;
+            },
+            else => return err,
+        };
         offset += n;
         remaining -= n;
     }
@@ -286,4 +297,132 @@ test "extType audio case and aif variants" {
     try std.testing.expectEqualStrings("audio/aiff", extType("tone.aiff").?);
     try std.testing.expectEqualStrings("audio/aiff", extType("tone.AIFF").?);
     try std.testing.expectEqualStrings("text/plain; charset=utf-8", extType("script.LUA").?);
+}
+
+/// Read from `stream` until `\r\n\r\n` and at least `extra_body` bytes after it.
+fn readHeadersAndBodyPrefix(io: Io, stream: Io.net.Stream, buf: []u8, extra_body: usize) !usize {
+    var got: usize = 0;
+    while (true) {
+        if (got == buf.len) return error.ResponseTooLarge;
+        var part = [_][]u8{buf[got..]};
+        const n = try stream.read(io, &part);
+        if (n == 0) return error.UnexpectedEof;
+        got += n;
+        if (std.mem.indexOf(u8, buf[0..got], "\r\n\r\n")) |idx| {
+            const need = idx + 4 + extra_body;
+            while (got < need) {
+                if (got == buf.len) return error.ResponseTooLarge;
+                var more = [_][]u8{buf[got..]};
+                const m = try stream.read(io, &more);
+                if (m == 0) return error.UnexpectedEof;
+                got += m;
+            }
+            return got;
+        }
+    }
+}
+
+test "streamed file survives mid-body client disconnect" {
+    const io = std.testing.io;
+    const gpa = std.testing.allocator;
+    fsx.setIo(io);
+
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    // Larger than transfer_buffer_size so sendPath uses streamFileBody.
+    const big_size = 512 * 1024;
+    const big = try gpa.alloc(u8, big_size);
+    defer gpa.free(big);
+    @memset(big, 0xab);
+    try tmp.dir.writeFile(io, .{ .sub_path = "big.bin", .data = big });
+    try tmp.dir.writeFile(io, .{ .sub_path = "small.txt", .data = "ok\n" });
+
+    const web_path = try std.fmt.allocPrint(gpa, ".zig-cache/tmp/{s}", .{tmp.sub_path});
+    defer gpa.free(web_path);
+
+    var cfg: config.Config = .{
+        .allocator = gpa,
+        .web_path = try gpa.dupe(u8, web_path),
+        .dust_path = try gpa.dupe(u8, web_path),
+        .doc_path = try gpa.dupe(u8, web_path),
+    };
+    defer cfg.deinit();
+
+    var app: App = .{
+        .allocator = gpa,
+        .io = io,
+        .cfg = &cfg,
+        .version = "test",
+        .cache = .{ .allocator = gpa },
+    };
+    defer app.deinit();
+
+    var listen_addr: Io.net.IpAddress = .{ .ip4 = .loopback(0) };
+    var listener = try listen_addr.listen(io, .{});
+    defer listener.socket.close(io);
+    const port = listener.socket.address.getPort();
+
+    var http_server = try httpz.Server(*App).init(io, gpa, .{
+        .address = .localhost(port),
+        .listen_fd = listener.socket.handle,
+        .workers = .{ .count = 1, .max_conn = 8, .min_conn = 1 },
+        .thread_pool = .{ .count = 2 },
+    }, &app);
+    defer http_server.deinit();
+
+    const router = try http_server.router(.{});
+    router.get("/maiden/*", maiden, .{});
+
+    const listen_thread = try http_server.listenInNewThread();
+    defer {
+        http_server.stop();
+        listen_thread.join();
+    }
+
+    // Slow client: shrink the receive window so streamFileBody blocks in writeAll,
+    // then hang up mid-body. Without the fix this aborts the process.
+    {
+        const addr: Io.net.IpAddress = .{ .ip4 = .loopback(port) };
+        const stream = try addr.connect(io, .{ .mode = .stream });
+
+        var rcvbuf: c_int = 4096;
+        try std.posix.setsockopt(
+            stream.socket.handle,
+            std.posix.SOL.SOCKET,
+            std.posix.SO.RCVBUF,
+            std.mem.asBytes(&rcvbuf),
+        );
+
+        var wbuf: [128]u8 = undefined;
+        var writer = stream.writer(io, &wbuf);
+        try writer.interface.writeAll("GET /maiden/big.bin HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n");
+        try writer.interface.flush();
+
+        var resp: [16 * 1024]u8 = undefined;
+        const n = try readHeadersAndBodyPrefix(io, stream, &resp, 1);
+        try std.testing.expect(std.mem.startsWith(u8, resp[0..n], "HTTP/1.1 200"));
+
+        // Give the server time to block on a full window, then disconnect.
+        try io.sleep(.fromMilliseconds(50), .awake);
+        stream.close(io);
+    }
+
+    // Worker must still be alive and able to serve another request.
+    {
+        const addr: Io.net.IpAddress = .{ .ip4 = .loopback(port) };
+        const stream = try addr.connect(io, .{ .mode = .stream });
+        defer stream.close(io);
+
+        var wbuf: [128]u8 = undefined;
+        var writer = stream.writer(io, &wbuf);
+        try writer.interface.writeAll("GET /maiden/small.txt HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n");
+        try writer.interface.flush();
+
+        var resp: [1024]u8 = undefined;
+        const n = try readHeadersAndBodyPrefix(io, stream, &resp, 3);
+        try std.testing.expect(std.mem.startsWith(u8, resp[0..n], "HTTP/1.1 200"));
+        const header_end = std.mem.indexOf(u8, resp[0..n], "\r\n\r\n").? + 4;
+        try std.testing.expectEqualStrings("ok\n", resp[header_end..][0..3]);
+    }
 }
