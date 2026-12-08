@@ -46,6 +46,13 @@ pub const App = struct {
 
     pub fn uncaughtError(_: *App, req: *httpz.Request, res: *httpz.Response, err: anyerror) void {
         log.err("serve '{s}': {s}", .{ req.url.raw, @errorName(err) });
+        // Headers/body already on the wire (e.g. streamFileBody). A second
+        // response would hit httpz's assert(written == false) and abort.
+        if (res.written) {
+            log.err("serve '{s}': response already written, closing connection", .{req.url.raw});
+            res.conn.handover = .close;
+            return;
+        }
         respond.err(res, .internal_server_error, @errorName(err)) catch {
             res.setStatus(.internal_server_error);
             res.header("Cache-Control", "no-store");
