@@ -1,5 +1,10 @@
 import * as monaco from 'monaco-editor/esm/vs/editor/editor.api';
 import 'monaco-editor/esm/vs/editor/editor.all';
+// MAINT: These imports need to be kept in sync with EXTENSION_LANGUAGE in
+// services.js. Individual language/grammar modules are imported here to keep
+// the total application size to a minimum. Importing the monaco.contribution
+// module (or editor.main) as is done normally would force every grammar module
+// supported by Monaco (~70 in total) to be included in the build.
 import 'monaco-editor/esm/vs/basic-languages/lua/lua.contribution';
 import 'monaco-editor/esm/vs/basic-languages/markdown/markdown.contribution';
 import 'monaco-editor/esm/vs/basic-languages/yaml/yaml.contribution';

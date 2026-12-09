@@ -62,9 +62,27 @@ export default defineConfig(({ mode }) => {
       react(),
       commonjs(),
     ],
+    // monaco-emacs (and monaco-vim) import bare 'monaco-editor', whose package
+    // entry (editor.main.js) side-effect-imports every built-in language
+    // grammar plus the CSS, HTML, and TypeScript language services. Aliasing it
+    // to editor.api keeps the build to only the languages explicitly imported
+    // in src/monaco-setup.js.
+    //
+    // Exact-match regex here is critical because a string alias acts as a
+    // prefix and would also rewrite deep 'monaco-editor/esm/...' imports used
+    // by monaco-setup and monaco-vim.
+    resolve: {
+      alias: [
+        { find: /^monaco-editor$/, replacement: 'monaco-editor/esm/vs/editor/editor.api' },
+      ],
+    },
     base: "/maiden/",
     build: {
       outDir: 'build',
+      // Monaco is intentionally bundled eagerly into index-*.js (~4.1 MB) rather
+      // than lazy-loaded, so opening the first file does not stall waiting on
+      // deferred editor chunks. Set the limit just above that bundle size.
+      chunkSizeWarningLimit: 4200,
     },
     server: {
       port: 5001,
