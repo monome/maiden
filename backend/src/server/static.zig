@@ -80,7 +80,13 @@ pub fn sendPath(req: *httpz.Request, res: *httpz.Response, path: []const u8, sni
 
     res.header("Content-Type", ctype);
     try res.headerOpts("Last-Modified", last_modified, .{ .dupe_value = true });
-    res.header("Cache-Control", "no-store");
+    if (std.mem.startsWith(u8, req.url.path, "/api/")) {
+        // Ensure API responses; particularly those under /api/v1/dust/{path},
+        // are not cached by the browser or proxy so that "Last-Modified"
+        // timestamps are always up to date for paths which may have been
+        // modified on device.
+        res.header("Cache-Control", "no-store");
+    }
     res.header("Accept-Ranges", "bytes");
 
     const range_result = parseBytesRange(req.header("Range"), st.size);
@@ -423,6 +429,8 @@ test "streamed file survives mid-body client disconnect" {
         const n = try readHeadersAndBodyPrefix(io, stream, &resp, 3);
         try std.testing.expect(std.mem.startsWith(u8, resp[0..n], "HTTP/1.1 200"));
         const header_end = std.mem.indexOf(u8, resp[0..n], "\r\n\r\n").? + 4;
+        const headers = resp[0..header_end];
+        try std.testing.expect(std.mem.indexOf(u8, headers, "Cache-Control: no-store") == null);
         try std.testing.expectEqualStrings("ok\n", resp[header_end..][0..3]);
     }
 }

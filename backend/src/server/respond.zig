@@ -25,9 +25,17 @@ pub fn err(res: *httpz.Response, status: http.Status, message: []const u8) !void
 
 /// 404 with JSON body for GET, empty body for HEAD (api-tests expect no HEAD body).
 pub fn notFound(req: *httpz.Request, res: *httpz.Response, message: []const u8) !void {
+    if (std.mem.startsWith(u8, req.url.path, "/api/")) {
+        // Ensure API responses; particularly those under /api/v1/dust/{path},
+        // are not cached by the browser or proxy. Setting this here is intended
+        // to ensure that paths which may not exist when restoring editor state
+        // are still being checked with each request since update/install
+        // operations could introduce files previously missing
+        res.header("Cache-Control", "no-store");
+    }
+
     if (req.method == .HEAD) {
         res.setStatus(.not_found);
-        res.header("Cache-Control", "no-store");
         return;
     }
     try err(res, .not_found, message);
