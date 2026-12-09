@@ -1,6 +1,44 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import zlib from 'node:zlib';
 import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
 import commonjs from "vite-plugin-commonjs";
+
+const GZIP_EXTENSIONS = new Set(['.js', '.css', '.html', '.svg', '.json']);
+const GZIP_MIN_BYTES = 1024;
+
+// Write sibling .gz files beside compressible build outputs so the maiden
+// backend can serve them directly without per-request compression on norns.
+function precompressGzip() {
+  let outDir = 'build';
+  return {
+    name: 'precompress-gzip',
+    apply: 'build',
+    configResolved(config) {
+      outDir = path.resolve(config.root, config.build.outDir);
+    },
+    closeBundle() {
+      if (!fs.existsSync(outDir)) return;
+      const walk = (dir) => {
+        for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+          const full = path.join(dir, entry.name);
+          if (entry.isDirectory()) {
+            walk(full);
+          } else if (entry.isFile() && GZIP_EXTENSIONS.has(path.extname(entry.name).toLowerCase())) {
+            const raw = fs.readFileSync(full);
+            if (raw.length <= GZIP_MIN_BYTES) continue;
+            const gz = zlib.gzipSync(raw, { level: zlib.constants.Z_BEST_COMPRESSION });
+            if (gz.length < raw.length) {
+              fs.writeFileSync(`${full}.gz`, gz);
+            }
+          }
+        }
+      };
+      walk(outDir);
+    },
+  };
+}
 
 const getProxyConfig = (targetURL) => {
   if (targetURL != null) {
@@ -61,6 +99,7 @@ export default defineConfig(({ mode }) => {
     plugins: [
       react(),
       commonjs(),
+      precompressGzip(),
     ],
     // monaco-emacs (and monaco-vim) import bare 'monaco-editor', whose package
     // entry (editor.main.js) side-effect-imports every built-in language

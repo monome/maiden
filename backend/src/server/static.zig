@@ -82,6 +82,47 @@ fn etagMatches(header_val: []const u8, etag: []const u8) bool {
     return false;
 }
 
+/// True when `Accept-Encoding` advertises `gzip` with a non-zero q-value (quality value).
+fn acceptsGzip(header_val: ?[]const u8) bool {
+    const raw = header_val orelse return false;
+    var parts = std.mem.splitScalar(u8, raw, ',');
+    while (parts.next()) |part| {
+        var params = std.mem.splitScalar(u8, part, ';');
+        const coding = std.mem.trim(u8, params.next() orelse continue, " \t");
+        if (!std.ascii.eqlIgnoreCase(coding, "gzip")) continue;
+        while (params.next()) |param| {
+            const trimmed = std.mem.trim(u8, param, " \t");
+            const eq = std.mem.indexOfScalar(u8, trimmed, '=') orelse continue;
+            const k = std.mem.trim(u8, trimmed[0..eq], " \t");
+            if (!std.ascii.eqlIgnoreCase(k, "q")) continue;
+            const v = std.mem.trim(u8, trimmed[eq + 1 ..], " \t");
+            const q = std.fmt.parseFloat(f64, v) catch return false;
+            return q > 0.0;
+        }
+        return true;
+    }
+    return false;
+}
+
+const GzipSidecar = struct {
+    file: std.Io.File,
+    size: u64,
+};
+
+fn openGzipSidecar(arena: std.mem.Allocator, path: []const u8) ?GzipSidecar {
+    const gz_path = std.fmt.allocPrint(arena, "{s}.gz", .{path}) catch return null;
+    const gz_file = fsx.openFile(gz_path) catch return null;
+    const gz_st = gz_file.stat(fsx.io) catch {
+        fsx.closeFile(gz_file);
+        return null;
+    };
+    if (gz_st.kind != .file or gz_st.size == 0) {
+        fsx.closeFile(gz_file);
+        return null;
+    }
+    return .{ .file = gz_file, .size = gz_st.size };
+}
+
 /// Send a filesystem path as the response body (or headers-only for HEAD).
 /// Supports a single `Range: bytes=` request so media elements can seek.
 pub fn sendPath(
@@ -102,10 +143,17 @@ pub fn sendPath(
 
     res.header("Content-Type", ctype);
     try write_cache_headers(res, req.url.path, file, st);
-    res.header("Accept-Ranges", "bytes");
 
-    const range_header = req.header("Range");
     const is_cacheable = write_cache_headers != respond.cacheHeadersDust;
+    const range_header = req.header("range");
+
+    const sidecar: ?GzipSidecar = if (is_cacheable) openGzipSidecar(res.arena, path) else null;
+    defer if (sidecar) |s| fsx.closeFile(s.file);
+
+    if (sidecar != null) {
+        res.header("Vary", "Accept-Encoding");
+    }
+
     if (is_cacheable and range_header == null) {
         const matched = if (req.header("if-none-match")) |inm| blk: {
             const etag = res.headers.get("ETag") orelse break :blk false;
@@ -121,6 +169,31 @@ pub fn sendPath(
             return;
         }
     }
+
+    if (sidecar) |s| {
+        if (range_header == null and acceptsGzip(req.header("accept-encoding"))) {
+            res.header("Content-Encoding", "gzip");
+            res.setStatus(.ok);
+
+            if (req.method == .HEAD) {
+                const len = try std.fmt.allocPrint(res.arena, "{d}", .{s.size});
+                res.header("Content-Length", len);
+                return;
+            }
+
+            if (s.size <= transfer_buffer_size) {
+                const data = try res.arena.alloc(u8, @intCast(s.size));
+                const n = s.file.readPositionalAll(fsx.io, data, 0) catch 0;
+                res.body = data[0..n];
+                return;
+            }
+
+            try streamFileBody(res, s.file, 0, s.size);
+            return;
+        }
+    }
+
+    res.header("Accept-Ranges", "bytes");
 
     const range_result = parseBytesRange(range_header, st.size);
     const range: ?ByteRange = switch (range_result) {
@@ -377,7 +450,10 @@ test "streamed file survives mid-body client disconnect" {
     try tmp.dir.writeFile(io, .{ .sub_path = "big.bin", .data = big });
     try tmp.dir.writeFile(io, .{ .sub_path = "small.txt", .data = "ok\n" });
     try tmp.dir.createDirPath(io, "assets");
-    try tmp.dir.writeFile(io, .{ .sub_path = "assets/editor.api-BCmjBguA.js", .data = "console.log(1);\n" });
+    const asset_raw = "console.log(1);\n";
+    const asset_gz = "\x1f\x8b\x08\x00fakegz";
+    try tmp.dir.writeFile(io, .{ .sub_path = "assets/editor.api-BCmjBguA.js", .data = asset_raw });
+    try tmp.dir.writeFile(io, .{ .sub_path = "assets/editor.api-BCmjBguA.js.gz", .data = asset_gz });
 
     const web_path = try std.fmt.allocPrint(gpa, ".zig-cache/tmp/{s}", .{tmp.sub_path});
     defer gpa.free(web_path);
@@ -513,7 +589,7 @@ test "streamed file survives mid-body client disconnect" {
         try writer.interface.flush();
 
         var resp: [1024]u8 = undefined;
-        const n = try readHeadersAndBodyPrefix(io, stream, &resp, 1);
+        const n = try readHeadersAndBodyPrefix(io, stream, &resp, asset_raw.len);
         try std.testing.expect(std.mem.startsWith(u8, resp[0..n], "HTTP/1.1 200"));
         const header_end = std.mem.indexOf(u8, resp[0..n], "\r\n\r\n").? + 4;
         const headers = resp[0..header_end];
@@ -521,7 +597,136 @@ test "streamed file survives mid-body client disconnect" {
         try std.testing.expect(std.mem.indexOf(u8, headers, "ETag: \"BCmjBguA\"\r\n") != null);
         try std.testing.expect(std.mem.indexOf(u8, headers, "Last-Modified: ") != null);
         try std.testing.expect(std.mem.indexOf(u8, headers, "Date: ") != null);
+        try std.testing.expect(std.mem.indexOf(u8, headers, "Content-Encoding:") == null);
+        try std.testing.expect(std.mem.indexOf(u8, headers, "Accept-Ranges: bytes\r\n") != null);
+        try std.testing.expectEqualStrings(asset_raw, resp[header_end..][0..asset_raw.len]);
     }
+
+    // Accept-Encoding: gzip serves the .gz sidecar without Accept-Ranges.
+    {
+        const addr: Io.net.IpAddress = .{ .ip4 = .loopback(port) };
+        const stream = try addr.connect(io, .{ .mode = .stream });
+        defer stream.close(io);
+
+        var wbuf: [256]u8 = undefined;
+        var writer = stream.writer(io, &wbuf);
+        try writer.interface.writeAll(
+            "GET /maiden/assets/editor.api-BCmjBguA.js HTTP/1.1\r\nHost: 127.0.0.1\r\nAccept-Encoding: br, gzip\r\nConnection: close\r\n\r\n",
+        );
+        try writer.interface.flush();
+
+        var resp: [1024]u8 = undefined;
+        const n = try readHeadersAndBodyPrefix(io, stream, &resp, asset_gz.len);
+        try std.testing.expect(std.mem.startsWith(u8, resp[0..n], "HTTP/1.1 200"));
+        const header_end = std.mem.indexOf(u8, resp[0..n], "\r\n\r\n").? + 4;
+        const headers = resp[0..header_end];
+        try std.testing.expect(std.mem.indexOf(u8, headers, "Content-Encoding: gzip\r\n") != null);
+        try std.testing.expect(std.mem.indexOf(u8, headers, "Vary: Accept-Encoding\r\n") != null);
+        try std.testing.expect(std.mem.indexOf(u8, headers, "Content-Type: application/javascript\r\n") != null);
+        try std.testing.expect(std.mem.indexOf(u8, headers, "Accept-Ranges:") == null);
+        try std.testing.expectEqualStrings(asset_gz, resp[header_end..][0..asset_gz.len]);
+    }
+
+    // Range request falls back to uncompressed 206 even when client accepts gzip and sidecar exists.
+    {
+        const addr: Io.net.IpAddress = .{ .ip4 = .loopback(port) };
+        const stream = try addr.connect(io, .{ .mode = .stream });
+        defer stream.close(io);
+
+        var wbuf: [256]u8 = undefined;
+        var writer = stream.writer(io, &wbuf);
+        try writer.interface.writeAll(
+            "GET /maiden/assets/editor.api-BCmjBguA.js HTTP/1.1\r\nHost: 127.0.0.1\r\nAccept-Encoding: gzip\r\nRange: bytes=0-3\r\nConnection: close\r\n\r\n",
+        );
+        try writer.interface.flush();
+
+        var resp: [1024]u8 = undefined;
+        const n = try readHeadersAndBodyPrefix(io, stream, &resp, 4);
+        try std.testing.expect(std.mem.startsWith(u8, resp[0..n], "HTTP/1.1 206"));
+        const header_end = std.mem.indexOf(u8, resp[0..n], "\r\n\r\n").? + 4;
+        const headers = resp[0..header_end];
+        try std.testing.expect(std.mem.indexOf(u8, headers, "Content-Encoding:") == null);
+        try std.testing.expect(std.mem.indexOf(u8, headers, "Accept-Ranges: bytes\r\n") != null);
+        try std.testing.expectEqualStrings("cons", resp[header_end..][0..4]);
+    }
+
+    // Accept-Encoding: gzip;q=0 returns the original uncompressed body.
+    {
+        const addr: Io.net.IpAddress = .{ .ip4 = .loopback(port) };
+        const stream = try addr.connect(io, .{ .mode = .stream });
+        defer stream.close(io);
+
+        var wbuf: [256]u8 = undefined;
+        var writer = stream.writer(io, &wbuf);
+        try writer.interface.writeAll(
+            "GET /maiden/assets/editor.api-BCmjBguA.js HTTP/1.1\r\nHost: 127.0.0.1\r\nAccept-Encoding: gzip;q=0\r\nConnection: close\r\n\r\n",
+        );
+        try writer.interface.flush();
+
+        var resp: [1024]u8 = undefined;
+        const n = try readHeadersAndBodyPrefix(io, stream, &resp, asset_raw.len);
+        try std.testing.expect(std.mem.startsWith(u8, resp[0..n], "HTTP/1.1 200"));
+        const header_end = std.mem.indexOf(u8, resp[0..n], "\r\n\r\n").? + 4;
+        const headers = resp[0..header_end];
+        try std.testing.expect(std.mem.indexOf(u8, headers, "Content-Encoding:") == null);
+        try std.testing.expect(std.mem.indexOf(u8, headers, "Accept-Ranges: bytes\r\n") != null);
+        try std.testing.expectEqualStrings(asset_raw, resp[header_end..][0..asset_raw.len]);
+    }
+
+    // Conditional 304 on an asset with a sidecar still emits Vary: Accept-Encoding.
+    {
+        const addr: Io.net.IpAddress = .{ .ip4 = .loopback(port) };
+        const stream = try addr.connect(io, .{ .mode = .stream });
+        defer stream.close(io);
+
+        var wbuf: [256]u8 = undefined;
+        var writer = stream.writer(io, &wbuf);
+        try writer.interface.writeAll(
+            "GET /maiden/assets/editor.api-BCmjBguA.js HTTP/1.1\r\nHost: 127.0.0.1\r\nAccept-Encoding: gzip\r\nIf-None-Match: \"BCmjBguA\"\r\nConnection: close\r\n\r\n",
+        );
+        try writer.interface.flush();
+
+        var resp: [1024]u8 = undefined;
+        const n = try readHeadersAndBodyPrefix(io, stream, &resp, 0);
+        try std.testing.expect(std.mem.startsWith(u8, resp[0..n], "HTTP/1.1 304"));
+        const header_end = std.mem.indexOf(u8, resp[0..n], "\r\n\r\n").? + 4;
+        const headers = resp[0..header_end];
+        try std.testing.expect(std.mem.indexOf(u8, headers, "Vary: Accept-Encoding\r\n") != null);
+    }
+
+    // Missing sidecar with Accept-Encoding: gzip returns the original body without Content-Encoding or Vary.
+    {
+        const addr: Io.net.IpAddress = .{ .ip4 = .loopback(port) };
+        const stream = try addr.connect(io, .{ .mode = .stream });
+        defer stream.close(io);
+
+        var wbuf: [256]u8 = undefined;
+        var writer = stream.writer(io, &wbuf);
+        try writer.interface.writeAll(
+            "GET /maiden/small.txt HTTP/1.1\r\nHost: 127.0.0.1\r\nAccept-Encoding: gzip\r\nConnection: close\r\n\r\n",
+        );
+        try writer.interface.flush();
+
+        var resp: [1024]u8 = undefined;
+        const n = try readHeadersAndBodyPrefix(io, stream, &resp, 3);
+        try std.testing.expect(std.mem.startsWith(u8, resp[0..n], "HTTP/1.1 200"));
+        const header_end = std.mem.indexOf(u8, resp[0..n], "\r\n\r\n").? + 4;
+        const headers = resp[0..header_end];
+        try std.testing.expect(std.mem.indexOf(u8, headers, "Content-Encoding:") == null);
+        try std.testing.expect(std.mem.indexOf(u8, headers, "Vary:") == null);
+        try std.testing.expect(std.mem.indexOf(u8, headers, "Accept-Ranges: bytes\r\n") != null);
+        try std.testing.expectEqualStrings("ok\n", resp[header_end..][0..3]);
+    }
+}
+
+test "acceptsGzip parses Accept-Encoding tokens and q-values" {
+    try std.testing.expect(!acceptsGzip(null));
+    try std.testing.expect(acceptsGzip("gzip"));
+    try std.testing.expect(acceptsGzip("deflate, br, gzip"));
+    try std.testing.expect(acceptsGzip("br, gzip;q=0.5"));
+    try std.testing.expect(!acceptsGzip("gzip;q=0"));
+    try std.testing.expect(!acceptsGzip("gzip; q=0.000"));
+    try std.testing.expect(!acceptsGzip("deflate, br"));
 }
 
 test "hashedEtag extracts Vite filename hash" {
