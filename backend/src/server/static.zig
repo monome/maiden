@@ -53,20 +53,44 @@ fn serveStatic(app: *App, req: *httpz.Request, res: *httpz.Response, root: []con
     };
     if (rel.len == 0) rel = "index.html";
 
+    const is_hashed = std.mem.eql(u8, prefix, "/maiden") and
+        (std.mem.eql(u8, rel, "assets") or std.mem.startsWith(u8, rel, "assets/"));
+    const write_cache_headers: respond.WriteCacheHeaders = if (is_hashed)
+        respond.cacheHeadersHashed
+    else
+        respond.cacheHeadersRevalidated;
+
     const full = try std.fs.path.join(res.arena, &.{ root, rel });
     if (fsx.statFile(full)) |st| {
         if (st.kind == .directory) {
             const index = try std.fs.path.join(res.arena, &.{ full, "index.html" });
-            try sendPath(req, res, index, false);
+            try sendPath(req, res, index, false, write_cache_headers);
             return;
         }
     } else |_| {}
-    try sendPath(req, res, full, false);
+    try sendPath(req, res, full, false, write_cache_headers);
+}
+
+fn etagMatches(header_val: []const u8, etag: []const u8) bool {
+    var it = std.mem.splitScalar(u8, header_val, ',');
+    while (it.next()) |part| {
+        const trimmed = std.mem.trim(u8, part, " \t");
+        if (std.mem.eql(u8, trimmed, "*") or std.mem.eql(u8, trimmed, etag)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 /// Send a filesystem path as the response body (or headers-only for HEAD).
 /// Supports a single `Range: bytes=` request so media elements can seek.
-pub fn sendPath(req: *httpz.Request, res: *httpz.Response, path: []const u8, sniff: bool) !void {
+pub fn sendPath(
+    req: *httpz.Request,
+    res: *httpz.Response,
+    path: []const u8,
+    sniff: bool,
+    write_cache_headers: respond.WriteCacheHeaders,
+) !void {
     const file = fsx.openFile(path) catch {
         try respond.notFound(req, res, "not found");
         return;
@@ -75,21 +99,30 @@ pub fn sendPath(req: *httpz.Request, res: *httpz.Response, path: []const u8, sni
 
     const st = try file.stat(fsx.io);
     const ctype = contentType(file, path, sniff);
-    var lm_buf: [respond.http_date_len]u8 = undefined;
-    const last_modified = respond.formatHttpDateFromStat(&lm_buf, st);
 
     res.header("Content-Type", ctype);
-    try res.headerOpts("Last-Modified", last_modified, .{ .dupe_value = true });
-    if (std.mem.startsWith(u8, req.url.path, "/api/")) {
-        // Ensure API responses; particularly those under /api/v1/dust/{path},
-        // are not cached by the browser or proxy so that "Last-Modified"
-        // timestamps are always up to date for paths which may have been
-        // modified on device.
-        res.header("Cache-Control", "no-store");
-    }
+    try write_cache_headers(res, req.url.path, file, st);
     res.header("Accept-Ranges", "bytes");
 
-    const range_result = parseBytesRange(req.header("Range"), st.size);
+    const range_header = req.header("Range");
+    const is_cacheable = write_cache_headers != respond.cacheHeadersDust;
+    if (is_cacheable and range_header == null) {
+        const matched = if (req.header("if-none-match")) |inm| blk: {
+            const etag = res.headers.get("ETag") orelse break :blk false;
+            break :blk etagMatches(inm, etag);
+        } else if (req.header("if-modified-since")) |ims| blk: {
+            const since = respond.parseHttpDate(ims) orelse break :blk false;
+            break :blk st.mtime.toSeconds() <= since;
+        } else false;
+
+        if (matched) {
+            res.setStatus(.not_modified);
+            res.body = "";
+            return;
+        }
+    }
+
+    const range_result = parseBytesRange(range_header, st.size);
     const range: ?ByteRange = switch (range_result) {
         .none => null,
         .one => |r| r,
@@ -343,6 +376,8 @@ test "streamed file survives mid-body client disconnect" {
     @memset(big, 0xab);
     try tmp.dir.writeFile(io, .{ .sub_path = "big.bin", .data = big });
     try tmp.dir.writeFile(io, .{ .sub_path = "small.txt", .data = "ok\n" });
+    try tmp.dir.createDirPath(io, "assets");
+    try tmp.dir.writeFile(io, .{ .sub_path = "assets/editor.api-BCmjBguA.js", .data = "console.log(1);\n" });
 
     const web_path = try std.fmt.allocPrint(gpa, ".zig-cache/tmp/{s}", .{tmp.sub_path});
     defer gpa.free(web_path);
@@ -377,7 +412,9 @@ test "streamed file survives mid-body client disconnect" {
     }, &app);
     defer http_server.deinit();
 
-    const router = try http_server.router(.{});
+    const date_mw = try http_server.middleware(respond.DateHeader, .{ .io = io });
+    var router = try http_server.router(.{});
+    router.middlewares = &.{date_mw};
     router.get("/maiden/*", maiden, .{});
 
     const listen_thread = try http_server.listenInNewThread();
@@ -415,6 +452,8 @@ test "streamed file survives mid-body client disconnect" {
     }
 
     // Worker must still be alive and able to serve another request.
+    var small_etag_buf: [64]u8 = undefined;
+    var small_etag: []const u8 = "";
     {
         const addr: Io.net.IpAddress = .{ .ip4 = .loopback(port) };
         const stream = try addr.connect(io, .{ .mode = .stream });
@@ -430,7 +469,72 @@ test "streamed file survives mid-body client disconnect" {
         try std.testing.expect(std.mem.startsWith(u8, resp[0..n], "HTTP/1.1 200"));
         const header_end = std.mem.indexOf(u8, resp[0..n], "\r\n\r\n").? + 4;
         const headers = resp[0..header_end];
+        try std.testing.expect(std.mem.indexOf(u8, headers, "Cache-Control: public, no-cache\r\n") != null);
         try std.testing.expect(std.mem.indexOf(u8, headers, "Cache-Control: no-store") == null);
+        try std.testing.expect(std.mem.indexOf(u8, headers, "Last-Modified: ") != null);
+        try std.testing.expect(std.mem.indexOf(u8, headers, "Date: ") != null);
+        const etag_prefix = "ETag: ";
+        const etag_start = std.mem.indexOf(u8, headers, etag_prefix).? + etag_prefix.len;
+        const etag_end = std.mem.indexOfPos(u8, headers, etag_start, "\r\n").?;
+        const etag_slice = headers[etag_start..etag_end];
+        @memcpy(small_etag_buf[0..etag_slice.len], etag_slice);
+        small_etag = small_etag_buf[0..etag_slice.len];
         try std.testing.expectEqualStrings("ok\n", resp[header_end..][0..3]);
     }
+
+    // Conditional GET with matching ETag returns 304.
+    {
+        const addr: Io.net.IpAddress = .{ .ip4 = .loopback(port) };
+        const stream = try addr.connect(io, .{ .mode = .stream });
+        defer stream.close(io);
+
+        var wbuf: [256]u8 = undefined;
+        var writer = stream.writer(io, &wbuf);
+        try writer.interface.print(
+            "GET /maiden/small.txt HTTP/1.1\r\nHost: 127.0.0.1\r\nIf-None-Match: {s}\r\nConnection: close\r\n\r\n",
+            .{small_etag},
+        );
+        try writer.interface.flush();
+
+        var resp: [1024]u8 = undefined;
+        const n = try readHeadersAndBodyPrefix(io, stream, &resp, 0);
+        try std.testing.expect(std.mem.startsWith(u8, resp[0..n], "HTTP/1.1 304"));
+    }
+
+    // Versioned asset under /maiden/assets gets immutable Cache-Control and filename hash ETag.
+    {
+        const addr: Io.net.IpAddress = .{ .ip4 = .loopback(port) };
+        const stream = try addr.connect(io, .{ .mode = .stream });
+        defer stream.close(io);
+
+        var wbuf: [256]u8 = undefined;
+        var writer = stream.writer(io, &wbuf);
+        try writer.interface.writeAll("GET /maiden/assets/editor.api-BCmjBguA.js HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n");
+        try writer.interface.flush();
+
+        var resp: [1024]u8 = undefined;
+        const n = try readHeadersAndBodyPrefix(io, stream, &resp, 1);
+        try std.testing.expect(std.mem.startsWith(u8, resp[0..n], "HTTP/1.1 200"));
+        const header_end = std.mem.indexOf(u8, resp[0..n], "\r\n\r\n").? + 4;
+        const headers = resp[0..header_end];
+        try std.testing.expect(std.mem.indexOf(u8, headers, "Cache-Control: public, max-age=31536000, immutable\r\n") != null);
+        try std.testing.expect(std.mem.indexOf(u8, headers, "ETag: \"BCmjBguA\"\r\n") != null);
+        try std.testing.expect(std.mem.indexOf(u8, headers, "Last-Modified: ") != null);
+        try std.testing.expect(std.mem.indexOf(u8, headers, "Date: ") != null);
+    }
+}
+
+test "hashedEtag extracts Vite filename hash" {
+    const gpa = std.testing.allocator;
+    const e1 = try respond.hashedEtag(gpa, "/maiden/assets/editor.api-BCmjBguA.js");
+    defer gpa.free(e1);
+    try std.testing.expectEqualStrings("\"BCmjBguA\"", e1);
+
+    const e2 = try respond.hashedEtag(gpa, "/maiden/assets/codicon-DCmgc-ay.ttf");
+    defer gpa.free(e2);
+    try std.testing.expectEqualStrings("\"DCmgc-ay\"", e2);
+
+    const e3 = try respond.hashedEtag(gpa, "/maiden/assets/plain.js");
+    defer gpa.free(e3);
+    try std.testing.expectEqualStrings("\"plain.js\"", e3);
 }
