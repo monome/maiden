@@ -121,7 +121,9 @@ pub fn run(opts: Options) !void {
     var server = try httpz.Server(*App).init(io, opts.allocator, http_config, &app);
     defer server.deinit();
 
-    const router = try server.router(.{});
+    const date_mw = try server.middleware(respond.DateHeader, .{ .io = io });
+    var router = try server.router(.{});
+    router.middlewares = &.{date_mw};
     registerRoutes(router);
 
     try server.listen();

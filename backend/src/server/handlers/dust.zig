@@ -41,18 +41,15 @@ pub fn get(app: *App, req: *httpz.Request, res: *httpz.Response) !void {
             return;
         };
         const body = try formatDirListing(res.arena, "", "/api/v1/dust", entries);
-        var lm_buf: [respond.http_date_len]u8 = undefined;
-        const last_modified = respond.formatHttpDateFromStat(&lm_buf, st);
-        try res.headerOpts("Last-Modified", last_modified, .{ .dupe_value = true });
+        try respond.cacheHeadersDustMtime(res, st.mtime.toSeconds());
         if (req.method == .HEAD) {
             res.setStatus(.ok);
-            res.header("Cache-Control", "no-store");
             res.content_type = .JSON;
             const len = try std.fmt.allocPrint(res.arena, "{d}", .{body.len});
             res.header("Content-Length", len);
             return;
         }
-        respond.jsonBody(res, .ok, body);
+        respond.jsonBodyNoCacheHeader(res, .ok, body);
         return;
     }
 
@@ -67,22 +64,19 @@ pub fn get(app: *App, req: *httpz.Request, res: *httpz.Response) !void {
         const prefix = try dustUrlPrefix(res.arena, n);
         const entries = try dust.listDir(res.arena, abs, prefix);
         const body = try formatDirListing(res.arena, n, prefix, entries);
-        var lm_buf: [respond.http_date_len]u8 = undefined;
-        const last_modified = respond.formatHttpDateFromStat(&lm_buf, st);
-        try res.headerOpts("Last-Modified", last_modified, .{ .dupe_value = true });
+        try respond.cacheHeadersDustMtime(res, st.mtime.toSeconds());
         if (req.method == .HEAD) {
             res.setStatus(.ok);
-            res.header("Cache-Control", "no-store");
             res.content_type = .JSON;
             const len = try std.fmt.allocPrint(res.arena, "{d}", .{body.len});
             res.header("Content-Length", len);
             return;
         }
-        respond.jsonBody(res, .ok, body);
+        respond.jsonBodyNoCacheHeader(res, .ok, body);
         return;
     }
 
-    try static.sendPath(req, res, abs, true);
+    try static.sendPath(req, res, abs, true, respond.cacheHeadersDust);
 }
 
 /// PUT /api/v1/dust and /api/v1/dust/*
@@ -174,11 +168,9 @@ pub fn put(app: *App, req: *httpz.Request, res: *httpz.Response) !void {
 
     const filename = if (saved.filename.len > 0) saved.filename else "value";
     const text = try std.fmt.allocPrint(res.arena, "uploaded {s} ({d}) to {s}", .{ filename, saved.bytes, abs });
-    var lm_buf: [respond.http_date_len]u8 = undefined;
     if (fsx.statFile(abs)) |st| {
-        const last_modified = respond.formatHttpDateFromStat(&lm_buf, st);
-        try res.headerOpts("Last-Modified", last_modified, .{ .dupe_value = true });
-        try respond.value(res, .ok, .{ .message = text });
+        try respond.cacheHeadersDustMtime(res, st.mtime.toSeconds());
+        try respond.valueNoCacheHeader(res, .ok, .{ .message = text });
     } else |_| {
         try respond.msg(res, .ok, text);
     }
@@ -446,7 +438,7 @@ pub fn download(app: *App, req: *httpz.Request, res: *httpz.Response) !void {
     if (st.kind == .file and !want_zip) {
         const disposition = try std.fmt.allocPrint(res.arena, "attachment; filename=\"{s}\"", .{safe_base});
         try res.headerOpts("Content-Disposition", disposition, .{ .dupe_value = true });
-        try static.sendPath(req, res, abs, true);
+        try static.sendPath(req, res, abs, true, respond.cacheHeadersDust);
         return;
     }
 
@@ -463,7 +455,7 @@ pub fn download(app: *App, req: *httpz.Request, res: *httpz.Response) !void {
     const disposition = try std.fmt.allocPrint(res.arena, "attachment; filename=\"{s}\"", .{zip_name});
 
     res.setStatus(.ok);
-    res.header("Cache-Control", "no-store");
+    try respond.cacheHeadersDustMtime(res, st.mtime.toSeconds());
     res.header("Content-Type", "application/zip");
     try res.headerOpts("Content-Disposition", disposition, .{ .dupe_value = true });
 

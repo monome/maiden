@@ -11,10 +11,132 @@ pub const http_date_len = "Sun, 06 Nov 1994 08:49:37 GMT".len;
 const weekday_names = [_][]const u8{ "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" };
 const month_names = [_][]const u8{ "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
 
+/// Signature for functions that write cache-related response headers for a file.
+pub const WriteCacheHeaders = *const fn (
+    res: *httpz.Response,
+    url_path: []const u8,
+    file: std.Io.File,
+    stat: std.Io.File.Stat,
+) anyerror!void;
+
+fn writeLastModified(res: *httpz.Response, mtime_secs: i64) !void {
+    var lm_buf: [http_date_len]u8 = undefined;
+    const last_modified = formatHttpDate(&lm_buf, mtime_secs);
+    try res.headerOpts("Last-Modified", last_modified, .{ .dupe_value = true });
+}
+
+/// Derive a quoted ETag from a Vite content-hashed asset path.
+/// Vite appends `-<8 chars>` before the extension (e.g. `editor.api-BCmjBguA.js` → `"BCmjBguA"`).
+/// Falls back to quoting the basename if the filename does not match.
+pub fn hashedEtag(arena: std.mem.Allocator, url_path: []const u8) ![]const u8 {
+    const base = std.fs.path.basename(url_path);
+    const stem = if (std.mem.lastIndexOfScalar(u8, base, '.')) |dot|
+        if (dot > 0) base[0..dot] else base
+    else
+        base;
+    if (stem.len >= 9 and stem[stem.len - 9] == '-') {
+        return std.fmt.allocPrint(arena, "\"{s}\"", .{stem[stem.len - 8 ..]});
+    }
+    return std.fmt.allocPrint(arena, "\"{s}\"", .{base});
+}
+
+/// Cache headers for versioned, content-hashed static assets (`/maiden/assets/*`).
+pub fn cacheHeadersHashed(
+    res: *httpz.Response,
+    url_path: []const u8,
+    _: std.Io.File,
+    stat: std.Io.File.Stat,
+) anyerror!void {
+    res.header("Cache-Control", "public, max-age=31536000, immutable");
+    const etag = try hashedEtag(res.arena, url_path);
+    res.header("ETag", etag);
+    try writeLastModified(res, stat.mtime.toSeconds());
+}
+
+/// Cache headers for unversioned static assets (`/maiden/*`, `/doc/*`).
+pub fn cacheHeadersRevalidated(
+    res: *httpz.Response,
+    _: []const u8,
+    file: std.Io.File,
+    stat: std.Io.File.Stat,
+) anyerror!void {
+    res.header("Cache-Control", "public, no-cache");
+    var hasher = std.crypto.hash.sha2.Sha256.init(.{});
+    var buf: [64 * 1024]u8 = undefined;
+    var offset: u64 = 0;
+    while (true) {
+        const n = file.readPositionalAll(fsx.io, &buf, offset) catch 0;
+        if (n == 0) break;
+        hasher.update(buf[0..n]);
+        offset += n;
+    }
+    var digest: [std.crypto.hash.sha2.Sha256.digest_length]u8 = undefined;
+    hasher.final(&digest);
+    const etag = try std.fmt.allocPrint(res.arena, "\"{x}\"", .{digest[0..8]});
+    res.header("ETag", etag);
+    try writeLastModified(res, stat.mtime.toSeconds());
+}
+
+/// Cache headers for `/api/v1/dust` responses that have a filesystem stat.
+pub fn cacheHeadersDust(
+    res: *httpz.Response,
+    _: []const u8,
+    _: std.Io.File,
+    stat: std.Io.File.Stat,
+) anyerror!void {
+    try cacheHeadersDustMtime(res, stat.mtime.toSeconds());
+}
+
+/// Cache headers for `/api/v1/dust` JSON / zip responses that have an mtime.
+pub fn cacheHeadersDustMtime(res: *httpz.Response, mtime_secs: i64) !void {
+    res.header("Cache-Control", "no-store");
+    try writeLastModified(res, mtime_secs);
+}
+
+/// Middleware that adds a `Date` header to every response, formatting the
+/// system clock at most once per second.
+pub const DateHeader = struct {
+    io: std.Io,
+    mutex: std.Io.Mutex = .init,
+    last_sec: i64 = -1,
+    buf: [http_date_len]u8 = undefined,
+
+    pub const Config = struct {
+        io: std.Io,
+    };
+
+    pub fn init(cfg: Config) !DateHeader {
+        return .{ .io = cfg.io };
+    }
+
+    pub fn execute(self: *DateHeader, _: *httpz.Request, res: *httpz.Response, executor: anytype) !void {
+        const now_sec = std.Io.Timestamp.now(self.io, .real).toSeconds();
+        var local_buf: [http_date_len]u8 = undefined;
+        {
+            self.mutex.lockUncancelable(self.io);
+            defer self.mutex.unlock(self.io);
+            if (now_sec != self.last_sec) {
+                _ = formatHttpDate(&self.buf, now_sec);
+                self.last_sec = now_sec;
+            }
+            local_buf = self.buf;
+        }
+        try res.headerOpts("Date", &local_buf, .{ .dupe_value = true });
+        return executor.next();
+    }
+};
+
 /// Write JSON `value` with status and `Cache-Control: no-store`.
 pub fn value(res: *httpz.Response, status: http.Status, val: anytype) !void {
     res.setStatus(status);
     res.header("Cache-Control", "no-store");
+    try res.json(val, jsonx.omit_null);
+}
+
+/// Write JSON `value` with status without adding a `Cache-Control` header
+/// (for callers that already wrote `cacheHeadersDustMtime`).
+pub fn valueNoCacheHeader(res: *httpz.Response, status: http.Status, val: anytype) !void {
+    res.setStatus(status);
     try res.json(val, jsonx.omit_null);
 }
 
@@ -38,7 +160,8 @@ pub fn notFound(req: *httpz.Request, res: *httpz.Response, message: []const u8) 
         res.setStatus(.not_found);
         return;
     }
-    try err(res, .not_found, message);
+    res.setStatus(.not_found);
+    try res.json(.{ .@"error" = message }, jsonx.omit_null);
 }
 
 /// Write `{"message": message}` JSON.
@@ -50,6 +173,14 @@ pub fn msg(res: *httpz.Response, status: http.Status, message: []const u8) !void
 pub fn jsonBody(res: *httpz.Response, status: http.Status, body: []const u8) void {
     res.setStatus(status);
     res.header("Cache-Control", "no-store");
+    res.content_type = .JSON;
+    res.body = body;
+}
+
+/// Write a pre-encoded JSON body with status without adding a `Cache-Control`
+/// header (for callers that already wrote `cacheHeadersDustMtime`).
+pub fn jsonBodyNoCacheHeader(res: *httpz.Response, status: http.Status, body: []const u8) void {
+    res.setStatus(status);
     res.content_type = .JSON;
     res.body = body;
 }
